@@ -85,7 +85,11 @@ def parse(data):
     for row in rows:
         if not isinstance(row, dict) or None in row:
             raise ValueError('Check column counts and record format.')
+        for key in (*FIELDS, 'meaning', 'source'):
+            if key in row and not isinstance(row[key], str):
+                raise ValueError(f'{key} must be text.')
         row['gloss'] = row.get('gloss') or row.get('meaning', '')
+        row['provenance'] = row.get('provenance') or row.get('source', '')
         for field in FIELDS[1:]:
             row[field] = row.get(field) or data.get(field, '')
     return validate(rows)
@@ -108,7 +112,7 @@ def demos():
         dict(word=w, language='French', topic='Names', gloss='person',
              provenance='Hand-entered common names • illustrative selection')
         for w in 'Élodie Émile Lucien Camille Margot Amélie Léon Valérie Victor Rémi Antoine Louise Noémie Étienne Aurélie Claire Juliette Mathieu Sylvie Laurent'.split()]
-    return books
+    return {name: validate(rows) for name, rows in books.items()}
 
 
 def select(data):

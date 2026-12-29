@@ -63,3 +63,9 @@ footer{padding:18px 0}
  header b{font-size:18px}
 }
 .jump{display:none}@media(max-width:800px){.jump{display:block;color:var(--green);margin-bottom:15px}}
+#library{margin:18px 0 0;padding:10px 14px 14px;display:flex;align-items:center;flex-wrap:wrap;gap:8px;border:1px solid #ccd6ce;border-radius:14px;min-width:0}
+#library legend{color:var(--green);font-size:13px;padding:0 6px}
+#projectState{margin-right:auto;overflow-wrap:anywhere}
+.projectChoice{white-space:normal;overflow-wrap:anywhere;text-align:left;display:block;margin:6px 0}
+#content .row{flex-wrap:wrap}
+@media(max-width:800px){#projectState{width:100%}#library button{flex:auto;padding:8px}}

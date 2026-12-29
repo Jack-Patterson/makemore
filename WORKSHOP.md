@@ -7,6 +7,44 @@ The default engine needs only Python's standard library and a modern browser.
 For optional neural ordering install CPU PyTorch and TensorBoard in the same
 Python environment. The original CLI also imports TensorBoard.
 
+## Keep a local project
+
+1. **New** starts a fresh tab state with four demo collections. Import one or
+   more files and uncheck any collections you want to leave out of generation.
+2. **Recipes** lets you name the current selection, source weights, filters,
+   seed and rules. Applying a recipe leaves other collections unchecked.
+   A bookmarked word also remembers its own recipe and spelling evidence.
+   The current batch is temporary. Bookmark words you want to keep.
+3. **Save** asks for a name the first time, then updates that project's
+   revision in a SQLite transaction. **Save as** creates an independent copy.
+   All collections, including unchecked rows and their weights, belong to the
+   project. IDs for collections are unique within a project. Copies keep
+   those IDs in a new project namespace. Collection and recipe names are
+   unique after NFC normalization within their respective lists. Project
+   names also ignore case. A stale revision cannot overwrite a newer save.
+   If another tab saved first, use Save as or reopen to discard your edits.
+4. After reload or restart use **Open** to select a saved project, then
+   **Generate**. There is no autosave, automatic reopening or revision history.
+   Invalid or impossible rule combinations can be saved as drafts. Generation
+   still checks every rule.
+5. **Backup** downloads a portable, plain UTF-8 JSON version 1 snapshot of
+   the current work, including unsaved changes and all imported data.
+   **Restore** validates its structure, limits and SHA-256 checksum before
+   loading an unsaved copy. Give it a new name with Save. The checksum detects
+   accidental changes only. Keep an unedited backup on trusted storage.
+   Project names and database revisions stay local. Batch and bookmark
+   exports omit raw rows and cannot restore a project.
+
+Storage defaults to `~/.makemore/workshop.sqlite3`. Set `MAKEMORE_HOME` to
+an absolute private local directory before starting Python to change it.
+For example, `MAKEMORE_HOME="$HOME/word-projects" python -m workshop`.
+The app creates the directory and database on first Open or Save. It accepts
+no database location from the browser. Project names are database values.
+Use one trusted local OS account. Anyone able to access that account or
+send local requests directly to its server can access the projects. There
+is no encryption or account authentication. No project files are silently
+deleted. If storage fails, retain the tab and download a backup.
+
 ## Try it
 
 * **Worried** selects eight mock emotion rows each from Coast, Dunes and Vale.
@@ -28,8 +66,8 @@ new, pronounceable, culturally appropriate or a valid translation.
 ## Bring a collection
 
 Import UTF-8 TXT (one word per line), CSV with lowercase headers or a JSON
-array of objects using the same keys. Only word is required. File-level
-defaults fill missing fields. Use gloss or meaning. Example synthetic CSV
+array of objects using the same keys. Only word is required. Source metadata may use
+source or provenance. File-level defaults fill missing fields. Use gloss or meaning. Example synthetic CSV
 
 ```csv
 word,language,topic,gloss,provenance,romanization
@@ -92,15 +130,14 @@ settings and software environment fixed for repeatability.
 
 * 16 collections including demos, 512,000 bytes per file, 5,000 selected rows,
   128 distinct matching source and fragment letters, 4 MB JSON request cap.
+  Browser imports allow 3.6 MB of combined row JSON. Projects allow 100
+  named recipes, 500 bookmarks and 3.9 MB of compact JSON in total.
 * Up to 48 results of 1–24 letters, 1,800 attempts or four times the requested
   count in unique proposals, whichever comes first. Partial or empty batches
   can reflect search limits even when solutions exist.
-* Loopback only. No external resources, analytics, database or application logs.
-  Imports and bookmarks live in tab memory until reload. The local process
-  receives selected records to filter and generate. Use on a trusted machine.
-  Exports include words, spelling evidence, settings, filter values and source
-  names but omit raw rows. Keep original files to reproduce a recipe.
-  Exported batches are for review, with no automatic project restore.
+* Loopback only. No external resources, analytics or application request logs.
+  Selected rows go to the local process for generation. Saving a project or
+  backing it up also sends unchecked collections to that same local process.
 
 ## Verification
 
@@ -108,6 +145,10 @@ Run `python -m unittest -v`. The neural case skips without optional dependencies
 For the browser smoke test start the server separately, install Playwright
 and run `CHROMIUM=/usr/bin/chromium TEST_MLP=1 python browser_smoke.py`.
 Omit TEST_MLP without neural dependencies. Omit CHROMIUM for Playwright's browser.
+
+Run `CHROMIUM=/usr/bin/chromium python browser_projects.py` for the project
+smoke test. It starts its own isolated servers with temporary storage and
+restarts between desktop and mobile configurations.
 
 Original CPU baseline from the repository root, using a fresh temporary folder
 

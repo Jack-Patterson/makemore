@@ -29,12 +29,13 @@ $('close').onclick = () => $('modal').close();
 
 async function post(path, data) {
   const response = await fetch(path, {method:'POST', headers:{'Content-Type':'application/json'},
-                                      body:JSON.stringify(data)});
+                                      body:typeof data === 'string' ? data : JSON.stringify(data)});
   const answer = await response.json();
   if (!response.ok) throw Error(answer.error || 'Request failed');
   return answer;
 }
-function invalidate() {
+function invalidate(edit = true) {
+  if (edit) changed();
   revision++;
   $('output').hidden = true;
   $('status').textContent = 'Settings changed. Generate to refresh.';
@@ -42,7 +43,7 @@ function invalidate() {
 document.addEventListener('input', e => {
   if (e.target.form === form) invalidate();
 });
-function addBook(name, rows, selected) {
+function addBook(name, rows, selected, id = crypto.randomUUID().replaceAll('-', '')) {
   const line = node('div', '', $('sources'), 'source');
   const label = node('label', '', line, 'check');
   const check = node('input', '', label);
@@ -54,7 +55,7 @@ function addBook(name, rows, selected) {
   weight.setAttribute('aria-label', name + ' weight');
   const meter = node('output', '5', line);
   weight.oninput = () => meter.value = weight.value;
-  books.set(name, {rows, check, weight, meter});
+  books.set(name, {id, rows, check, weight, meter});
   for (const field of ['language','topic']) {
     const select = controls[field];
     const known = new Set(Array.from(select.options, o => o.value));
@@ -75,10 +76,10 @@ function settings() {
   }
   return data;
 }
-function download(data) {
+function download(data, backup = false) {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)], {type:'application/json'}));
-  a.download = 'makemore.json';
+  a.href = URL.createObjectURL(new Blob([backup ? data : JSON.stringify(data,null,2)], {type:'application/json'}));
+  a.download = backup ? 'makemore-project.json' : 'makemore.json';
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
@@ -99,6 +100,8 @@ $('add').onclick = () => {
       const {name, rows} = await post('/parse', data);
       if (books.has(name)) throw Error('Choose a unique collection name.');
       if (!upload.isConnected || !$('modal').open) return;
+      const size = new Blob([JSON.stringify([...books.values()].map(b => b.rows)),JSON.stringify(rows)]).size;
+      if (size > 3600000) throw Error('Collections exceed 3.6 MB. Start another project.');
       addBook(name, rows, true);
       $('modal').close();
       invalidate();
@@ -149,10 +152,13 @@ function explain(r) {
 function refresh() {
   $('saves').textContent = 'Bookmarks (' + saved.size + ')';
   $('grid').replaceChildren();
+  if (!batch) return;
   for (const r of batch.words) {
     const card = node('div','',$('grid'),'card');
     button(r.word,card,() => explain(r)).className = 'word';
     const star = button(saved.has(r.word) ? '★' : '☆',card,() => {
+      if (!saved.has(r.word) && saved.size >= 500) return alert('Maximum 500 bookmarks.');
+      changed();
       if (saved.has(r.word)) saved.delete(r.word);
       else saved.set(r.word, {recipe:batch.recipe, candidate:r});
       refresh();
@@ -164,19 +170,20 @@ function refresh() {
 }
 $('saves').onclick = () => {
   const box = modal('Bookmarks');
-  if (!saved.size) node('p','Use ☆ on a word to keep it until reload.',box);
+  if (!saved.size) node('p','Use ☆ on a word, then save the project to keep it.',box);
   else button('Export bookmarks ↓',box,() => download([...saved.values()]));
   for (const word of saved.keys()) {
     const row = node('div','',box,'row');
     node('b',word,row);
-    button('Remove',row,() => {saved.delete(word); refresh(); row.remove();});
+    button('Use recipe',row,() => use(saved.get(word).recipe));
+    button('Remove',row,() => {changed(); saved.delete(word); refresh(); row.remove();});
   }
 };
 $('export').onclick = () => download(batch);
 $('shuffle').onclick = () => { controls.seed.value = Math.floor(Math.random()*2147483648); invalidate(); };
 form.onsubmit = async e => {
   e.preventDefault();
-  invalidate();
+  invalidate(false);
   const version = revision, data = settings();
   $('go').disabled = true;
   $('status').textContent = data.neural ? 'Training and ranking locally…' : 'Sampling…';
@@ -195,6 +202,7 @@ form.onsubmit = async e => {
   } finally { $('go').disabled = false; }
 };
 $('preset').onchange = () => {
+  invalidate();
   form.reset();
   const mode = $('preset').selectedIndex;
   for (const [name, b] of books) {
@@ -207,10 +215,191 @@ $('preset').onchange = () => {
   $('more').open = mode === 2;
   form.requestSubmit();
 };
+
+let active = null, dirty = false, demos;
+const recipes = new Map();
+function state() {
+  $('projectState').textContent = (active ? active.name + ' · v' + active.revision : 'Untitled') +
+    (dirty ? ' · Unsaved changes' : active ? ' · Saved' : ' · Not saved');
+}
+function changed() {
+  dirty = true;
+  state();
+}
+function discard() {
+  return !dirty || confirm('Discard unsaved changes in the current tab?');
+}
+window.addEventListener('beforeunload', e => {
+  if (dirty) { e.preventDefault(); e.returnValue = true; }
+});
+function recipe() {
+  const data = settings();
+  data.sources = data.sources.map(({name,weight}) => ({name,weight}));
+  return data;
+}
+function snapshot() {
+  if (!form.reportValidity()) throw Error('Check the recipe fields.');
+  return {
+    version:1, current:recipe(),
+    collections:Array.from(books, ([name,b]) => ({name,id:b.id,rows:b.rows,weight:+b.weight.value})),
+    recipes:Array.from(recipes, ([name,recipe]) => ({name,recipe})),
+    bookmarks:[...saved.values()]
+  };
+}
+function applyRecipe(data) {
+  $('preset').selectedIndex = -1;
+  for (const el of controls) {
+    if (!el.name) continue;
+    if (el.type === 'checkbox') el.checked = data[el.name];
+    else el.value = data[el.name];
+  }
+  for (const [name,b] of books) {
+    const match = data.sources.find(s => s.name === name);
+    b.check.checked = !!match;
+    if (match) b.weight.value = b.meter.value = match.weight;
+  }
+  $('more').open = true;
+}
+function use(data) {
+  $('modal').close();
+  applyRecipe(data);
+  invalidate();
+}
+function loadProject(meta, data) {
+  revision++;
+  batch = null;
+  books.clear();
+  saved.clear();
+  recipes.clear();
+  $('sources').replaceChildren();
+  $('output').hidden = true;
+  for (const field of ['language','topic']) controls[field].replaceChildren(new Option('All',''));
+  active = meta;
+  if (data) {
+    for (const b of data.collections) {
+      addBook(b.name,b.rows,false,b.id);
+      const book = books.get(b.name);
+      book.weight.value = book.meter.value = b.weight;
+    }
+    for (const r of data.recipes) recipes.set(r.name,r.recipe);
+    for (const item of data.bookmarks) saved.set(item.candidate.word,item);
+    applyRecipe(data.current);
+    $('status').textContent = 'Generate to sample the loaded settings.';
+  } else {
+    for (const [name, rows] of Object.entries(demos)) addBook(name,rows,true);
+    $('preset').selectedIndex = 0;
+    $('preset').onchange();
+  }
+  refresh();
+  dirty = !!data && !meta;
+  state();
+}
+
+// Keep project changes serialized and prevent edits during a save or switch.
+async function perform(action) {
+  const main = document.querySelector('main');
+  main.inert = true;
+  $('saves').disabled = true;
+  $('close').disabled = true;
+  $('modal').oncancel = e => e.preventDefault();
+  try {
+    await action();
+  } catch (error) {
+    const box = modal('Project error');
+    node('p',error.message,box).role = 'alert';
+  } finally {
+    main.inert = false;
+    $('saves').disabled = false;
+    $('close').disabled = false;
+    $('modal').oncancel = null;
+  }
+}
+function saveAs() {
+  const box = modal('Save as a new project');
+  node('p','All collections, including unselected rows, will be stored on this computer. No autosave.',box);
+  const input = node('input','',node('label','Project name',box));
+  input.maxLength = 60;
+  button('Save project',box,() => {
+    const name = input.value;
+    $('modal').close();
+    perform(() => save({name}));
+  });
+  input.focus();
+}
+async function save(target) {
+  active = await post('/project',{action:'save',...target,data:snapshot()});
+  dirty = false;
+  state();
+}
+$('save').onclick = () => active ? perform(() => save(active)) : saveAs();
+$('copy').onclick = saveAs;
+$('new').onclick = () => { if (discard()) loadProject(null,null); };
+$('open').onclick = () => perform(async () => {
+  const list = await post('/project',{action:'list'});
+  const box = modal('Open a local project');
+  if (!list.length) node('p','No saved projects yet. Use Save to create one.',box);
+  for (const item of list) {
+    button(item.name + ' · v' + item.revision,box,() => {
+      if (!discard()) return;
+      $('modal').close();
+      perform(async () => {
+        const {data,...meta} = await post('/project',{action:'open',id:item.id});
+        loadProject(meta,data);
+      });
+    }).className = 'projectChoice';
+  }
+});
+$('backup').onclick = () => {
+  if (confirm('Download all collections including raw imported rows, settings and bookmarks as plain JSON?')) {
+    perform(async () => download(await post('/backup',snapshot()),true));
+  }
+};
+$('restore').onclick = () => {
+  const box = modal('Restore a backup');
+  node('p','Open a version 1 project JSON as an unsaved copy. Save under a new name to keep it.',box);
+  const file = node('input','',node('label','Project backup',box));
+  file.type = 'file';
+  file.accept = '.json';
+  file.onchange = () => {
+    const source = file.files[0];
+    if (!source) return;
+    $('modal').close();
+    perform(async () => {
+      if (source.size > 4000000) throw Error('Backup exceeds 4 MB.');
+      const raw = new TextDecoder('utf-8',{fatal:true}).decode(await source.arrayBuffer());
+      const data = await post('/restore',raw);
+      if (discard()) loadProject(null,data);
+    });
+  };
+};
+$('recipes').onclick = () => {
+  const box = modal('Project recipes');
+  node('p','Keep selections, weights, filters and rules. Save the project to persist changes.',box);
+  const input = node('input','',node('label','Recipe name',box));
+  input.maxLength = 60;
+  const message = node('p','',box);
+  message.role = 'alert';
+  button('Add current recipe',box,() => {
+    const name = input.value.normalize('NFC').trim();
+    if (!name || recipes.has(name) || /\p{C}/u.test(input.value) || [...name].length > 60) {
+      message.textContent = 'Choose a unique plain text name up to 60 characters.';
+    } else if (recipes.size >= 100) message.textContent = 'Maximum 100 recipes.';
+    else if (!form.checkValidity()) message.textContent = 'Check the recipe fields.';
+    else {
+      recipes.set(name,recipe());
+      changed();
+      $('recipes').onclick();
+    }
+  });
+  for (const [name,data] of recipes) {
+    const row = node('div','',box,'row');
+    button(name,row,() => use(data)).className = 'projectChoice';
+    button('Remove',row,() => { recipes.delete(name); changed(); row.remove(); });
+  }
+};
 async function init() {
-  for (const field of ['language','topic']) controls[field].add(new Option('All',''));
-  const demos = await (await fetch('/demo')).json();
-  for (const [name, rows] of Object.entries(demos)) addBook(name,rows,true);
-  $('preset').onchange();
+  demos = await (await fetch('/demo')).json();
+  loadProject(null,null);
+  $('library').disabled = false;
 }
 init().catch(err => $('status').textContent = err.message);

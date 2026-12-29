@@ -7,6 +7,14 @@
 <script defer src="/app.js"></script>
 <header><b><i>m</i> makemore</b><span>● &nbsp; Local session</span><button id="saves">Bookmarks (0)</button></header>
 <main>
+<fieldset id="library" disabled>
+<legend>Local project</legend>
+<strong id="projectState" role="status"></strong>
+<button id="new">New</button><button id="open">Open</button>
+<button id="save" class="primary">Save</button><button id="copy">Save as</button>
+<button id="backup">Backup</button><button id="restore">Restore</button>
+<button id="recipes">Recipes</button>
+</fieldset>
 <div class="intro"><div><h1>Word workshop</h1><p>Invent spellings from a blend of collections. Labels guide selection only.</p></div>
 <label>Starting point<select id="preset"><option>Worried · three voices</option><option>French names · Val</option><option>Coast + Dunes · readable</option></select></label></div>
 <a href="#batch" class="jump">Jump to generator and results ↓</a><div class="layout">
@@ -53,13 +61,13 @@
 </div>
 </article>
 </div>
-<footer>Imports and bookmarks live in this tab until reload. Export to keep your work.</footer>
+<footer>No autosave. Save stores all collections, settings, recipes and bookmarks on this computer. Backups include every imported row.</footer>
 </main>
 <dialog id="modal"><button id="close" aria-label="Close">✕</button><div id="content"></div></dialog>
 <template id="importer">
 <form id="upload"><h2>Import a collection</h2>
 <p>UTF-8 TXT (one word per line), CSV with headers or JSON array of objects. Up to 512 KB and 5,000 rows. Words must be 1–40 letters.</p>
-<p>Use word, language, topic, gloss (or meaning), provenance and optional romanization. Fill missing metadata below.</p>
+<p>Use word, language, topic, gloss (or meaning), provenance (or source) and optional romanization. Fill missing metadata below.</p>
 <input aria-label="File" type="file" accept=".txt,.csv,.json" required>
 <label>Collection name<input name="title" maxlength="60" required></label>
 <label>Language<input name="language"></label><label>Topic<input name="topic"></label>

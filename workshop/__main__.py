@@ -1,15 +1,24 @@
 import csv
 import json
+import sqlite3
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
 
 from .catalog import clean, demos, parse
 from .engine import run
+from .projects import backup, project, restore
 
 busy = Lock()
 assets = {'/': ('index.html', 'text/html'), '/app.js': ('app.js', 'text/javascript'),
           '/style.css': ('style.css', 'text/css')}
+
+
+def unique_fields(pairs):
+    record = dict(pairs)
+    if len(record) != len(pairs):
+        raise ValueError('Duplicate JSON fields.')
+    return record
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -47,15 +56,21 @@ class Handler(BaseHTTPRequestHandler):
         if (not self.valid_host() or self.headers.get('Content-Type') != 'application/json'
                 or self.headers.get('Origin') != 'http://' + self.headers['Host']):
             return self.reply({}, 403)
-        if self.path not in ('/parse', '/run'):
+        if self.path not in ('/parse', '/run', '/project', '/backup', '/restore'):
             return self.reply({}, 404)
         try:
             size = int(self.headers.get('Content-Length', 0))
             if not 0 < size <= 4000000:
                 return self.reply(dict(error='Request exceeds 4 MB. Select fewer rows.'), 413)
-            data = json.loads(self.rfile.read(size))
+            data = json.loads(self.rfile.read(size), object_pairs_hook=unique_fields)
             with busy:
-                if self.path == '/parse':
+                if self.path == '/project':
+                    answer = project(data)
+                elif self.path == '/backup':
+                    answer = backup(data)
+                elif self.path == '/restore':
+                    answer = restore(data)
+                elif self.path == '/parse':
                     name = clean(data['title'], 60)
                     if not name:
                         raise ValueError('Enter a collection name.')
@@ -63,6 +78,8 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     answer = run(data)
             self.reply(answer)
+        except (sqlite3.Error, OSError):
+            self.reply(dict(error='Local storage unavailable. Check the directory or export a backup.'), 503)
         except (ValueError, csv.Error) as exc:
             self.reply(dict(error=str(exc)), 400)
         except (TypeError, KeyError, AttributeError, RecursionError, OverflowError):
