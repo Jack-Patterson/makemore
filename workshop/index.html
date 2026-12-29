@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>makemore • Word workshop</title>
+<link rel="stylesheet" href="/style.css">
+<script defer src="/app.js"></script>
+<header><b><i>m</i> makemore</b><span>● &nbsp; Local session</span><button id="saves">Bookmarks (0)</button></header>
+<main>
+<div class="intro"><div><h1>Word workshop</h1><p>Invent spellings from a blend of collections. Labels guide selection only.</p></div>
+<label>Starting point<select id="preset"><option>Worried · three voices</option><option>French names · Val</option><option>Coast + Dunes · readable</option></select></label></div>
+<a href="#batch" class="jump">Jump to generator and results ↓</a><div class="layout">
+<form id="settings">
+<section>
+<h2>01 &nbsp; Source mix <button type="button" id="add">+ Import</button></h2>
+<p>Select collections and set relative weights.</p>
+<div id="sources"></div>
+<div class="two"><label>Language<select name="language"></select></label><label>Topic<select name="topic"></select></label></div>
+<label>Meaning or topic phrase<input name="meaning" value="worried" placeholder="Any gloss or topic" maxlength="120"></label>
+<button type="button" id="inspect">Inspect matching rows</button>
+</section>
+<section>
+<h2>02 &nbsp; Hard rules</h2>
+<div class="two"><label>Min letters<input name="min" type="number" min="1" max="24" value="5" required></label><label>Max letters<input name="max" type="number" min="1" max="24" value="9" required></label></div>
+<div class="three"><label>Prefix<input name="prefix"></label><label>Contains<input name="infix"></label><label>Suffix<input name="suffix"></label></div>
+<label class="check"><input type="checkbox" name="novel" checked>Exclude selected collections’ words</label>
+<details id="more"><summary>Alphabet, pattern &amp; diversity</summary>
+<label>Allowed letters<input name="allow" placeholder="Any source letters"></label>
+<label>Banned letters<input name="ban"></label>
+<label>Banned sequences<input name="blocked" placeholder="aa, xx, qz"></label>
+<label>Letter pattern<input name="pattern" placeholder="CVCV?"></label>
+<p>C consonant · V vowel including y · ? any letter</p>
+<label>Minimum pair distance (%)<input type="number" name="diversity" min="0" max="100" value="20" required></label>
+<label class="check"><input type="checkbox" name="romanize">Use supplied romanizations when present</label>
+<label class="check"><input type="checkbox" name="fold">Fold Latin accents to ASCII</label>
+</details>
+</section>
+<section><h2>03 &nbsp; Preferences</h2>
+<div class="two"><label>Favor prefix<input name="prefer" placeholder="Val"></label><label>Try on (%)<input name="bias" type="number" min="0" max="100" value="65" required></label></div>
+<label>Order<select name="neural"><option value="">Weighted n-gram draws</option><option value="yes">Rerank with makemore MLP</option></select></label>
+<p>MLP trains on this mix locally. Requires torch and tensorboard.</p>
+</section>
+</form>
+<article id="batch">
+<section class="bar"><label>Seed<input form="settings" name="seed" type="number" value="42" min="0" max="2147483647" required></label><button id="shuffle" aria-label="Randomize seed">Roll</button>
+<label>Results<input form="settings" name="count" type="number" value="12" min="1" max="48" required></label>
+<button form="settings" class="primary" id="go">Generate</button></section>
+<p id="status" role="status"></p>
+<div id="output" hidden>
+<h2>Candidate words<button id="export">Export JSON</button></h2>
+<p id="stats"></p><div id="grid"></div>
+<p>Open a word for spelling evidence. Outputs may coincide with real words. These are inventions without verified translations or language authenticity.</p>
+</div>
+</article>
+</div>
+<footer>Imports and bookmarks live in this tab until reload. Export to keep your work.</footer>
+</main>
+<dialog id="modal"><button id="close" aria-label="Close">✕</button><div id="content"></div></dialog>
+<template id="importer">
+<form id="upload"><h2>Import a collection</h2>
+<p>UTF-8 TXT (one word per line), CSV with headers or JSON array of objects. Up to 512 KB and 5,000 rows. Words must be 1–40 letters.</p>
+<p>Use word, language, topic, gloss (or meaning), provenance and optional romanization. Fill missing metadata below.</p>
+<input aria-label="File" type="file" accept=".txt,.csv,.json" required>
+<label>Collection name<input name="title" maxlength="60" required></label>
+<label>Language<input name="language"></label><label>Topic<input name="topic"></label>
+<label>Gloss<input name="gloss"></label><label>Provenance<input name="provenance"></label>
+<p role="alert"></p><button class="primary">Add and select</button></form>
+</template>
+</html>
