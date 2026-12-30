@@ -7,11 +7,13 @@ from threading import Lock
 
 from .catalog import clean, demos, parse
 from .engine import run
+from .library import library
 from .rules import Rules
 from .projects import backup, project, restore
 
 busy = Lock()
-assets = {'/': ('index.html', 'text/html'), '/app.js': ('app.js', 'text/javascript'),
+assets = {'/library.js': ('library.js', 'text/javascript'),
+          '/': ('index.html', 'text/html'), '/app.js': ('app.js', 'text/javascript'),
           '/style.css': ('style.css', 'text/css')}
 
 
@@ -57,7 +59,7 @@ class Handler(BaseHTTPRequestHandler):
         if (not self.valid_host() or self.headers.get('Content-Type') != 'application/json'
                 or self.headers.get('Origin') != 'http://' + self.headers['Host']):
             return self.reply({}, 403)
-        if self.path not in ('/parse', '/run', '/rules', '/project', '/backup', '/restore'):
+        if self.path not in ('/library', '/parse', '/run', '/rules', '/project', '/backup', '/restore'):
             return self.reply({}, 404)
         try:
             size = int(self.headers.get('Content-Length', 0))
@@ -67,6 +69,8 @@ class Handler(BaseHTTPRequestHandler):
             with busy:
                 if self.path == '/project':
                     answer = project(data)
+                elif self.path == '/library':
+                    answer = library(data)
                 elif self.path == '/rules':
                     Rules(data)
                     answer = {}

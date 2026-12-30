@@ -148,14 +148,18 @@ def restore(envelope):
     return envelope['project']
 
 
+def storage():
+    folder = Path(os.environ.get('MAKEMORE_HOME', Path.home() / '.makemore'))
+    require(folder.is_absolute(), 'MAKEMORE_HOME must be an absolute local directory.')
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return sqlite3.connect(folder / 'workshop.sqlite3', timeout=3)
+
+
 def project(request):
     action = request['action']
     if action == 'save':
         body = snapshot(request['data'])
-    folder = Path(os.environ.get('MAKEMORE_HOME', Path.home() / '.makemore'))
-    require(folder.is_absolute(), 'MAKEMORE_HOME must be an absolute local directory.')
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with closing(sqlite3.connect(folder / 'workshop.sqlite3', timeout=3)) as db, db:
+    with closing(storage()) as db, db:
         db.execute('CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, name TEXT, '
                    'key TEXT UNIQUE, revision INTEGER, body TEXT)')
         if action == 'list':

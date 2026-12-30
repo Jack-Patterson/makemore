@@ -83,7 +83,7 @@ def restore(page, content):
         name='project.json', mimeType='application/json', buffer=content))
 
 
-with TemporaryDirectory() as home, sync_playwright() as pw:
+def check_projects(home, pw):
     browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM'))
     with session(browser, home, 1320) as p:
         if sampling:
@@ -230,3 +230,8 @@ with TemporaryDirectory() as home, sync_playwright() as pw:
         assert backup(p) == first
     browser.close()
     print('Project reload, restart, isolation, invalid restore, copy and backup passed.')
+
+
+if __name__ == '__main__':
+    with TemporaryDirectory() as home, sync_playwright() as pw:
+        check_projects(home, pw)

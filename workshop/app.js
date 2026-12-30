@@ -40,6 +40,10 @@ function invalidate(edit = true) {
   $('output').hidden = true;
   $('status').textContent = 'Settings changed. Generate to refresh.';
 }
+form.addEventListener('invalid', e => {
+  const group = e.target.closest('details');
+  if (group) group.open = true;
+}, true);
 document.addEventListener('input', e => {
   if (e.target.form === form) invalidate();
 });
@@ -103,6 +107,16 @@ function download(data, backup = false) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
+function attachCollection(name, rows) {
+  if (books.has(name)) throw Error('Choose a unique collection name.');
+  if (books.size >= 16) throw Error('Session limit is 16 collections.');
+  const size = new Blob([JSON.stringify([...books.values()].map(b => b.rows)),JSON.stringify(rows)]).size;
+  if (size > 3600000) throw Error('Collections exceed 3.6 MB. Start another project.');
+  addBook(name, rows, true);
+  $('modal').close();
+  invalidate();
+  $('status').textContent = 'Added ' + name + '. Existing filters still apply.';
+}
 $('add').onclick = () => {
   modal().append($('importer').content.cloneNode(true));
   const upload = $('upload');
@@ -118,14 +132,7 @@ $('add').onclick = () => {
       data.text = new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
       data.format = file.name.split('.').pop().toLowerCase();
       const {name, rows} = await post('/parse', data);
-      if (books.has(name)) throw Error('Choose a unique collection name.');
-      if (!upload.isConnected || !$('modal').open) return;
-      const size = new Blob([JSON.stringify([...books.values()].map(b => b.rows)),JSON.stringify(rows)]).size;
-      if (size > 3600000) throw Error('Collections exceed 3.6 MB. Start another project.');
-      addBook(name, rows, true);
-      $('modal').close();
-      invalidate();
-      $('status').textContent = 'Added ' + name + '. Existing filters still apply.';
+      if (upload.isConnected && $('modal').open) attachCollection(name, rows);
     } catch (err) {
       upload.querySelector('[role=alert]').textContent = err.message;
     } finally { submit.disabled = false; }

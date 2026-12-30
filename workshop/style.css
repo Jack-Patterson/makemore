@@ -71,3 +71,8 @@ footer{padding:18px 0}
 @media(max-width:800px){#projectState{width:100%}#library button{flex:auto;padding:8px}}
 #advanced a{color:var(--green);align-self:center;text-align:center;font-size:14px}
 @media(min-width:801px){#batch:has(#output[hidden]){position:sticky;top:14px}}
+.samples{max-height:190px;overflow:auto;margin:10px 0;border-block:1px solid var(--line)}
+.samples div{padding:8px 0;font-size:14px}
+.samples span{color:#596665}
+#content .two button{white-space:normal}
+@media(max-width:500px){#content .two:has(button){grid-template-columns:1fr}}

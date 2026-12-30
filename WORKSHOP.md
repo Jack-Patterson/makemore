@@ -45,7 +45,7 @@ evidence or establish who created a backup.
 Storage defaults to `~/.makemore/workshop.sqlite3`. Set `MAKEMORE_HOME` to
 an absolute private local directory before starting Python to change it.
 For example, `MAKEMORE_HOME="$HOME/word-projects" python -m workshop`.
-The app creates the directory and database on first Open or Save. It accepts
+The app creates the directory and database on first Open, Save or Word library visit. It accepts
 no database location from the browser. Project names are database values.
 Use one trusted local OS account. Anyone able to access that account or
 send local requests directly to its server can access the projects. There
@@ -104,6 +104,56 @@ sort by descending points before diversity filtering. Ties retain MLP
 reranking where selected, otherwise proposal order. Click a word to see
 the matches. Scores describe spelling alone and do not verify pronunciation
 or meaning.
+
+## Reuse a collection
+
+1. Open **Word library** in Source mix. Choose an existing project collection,
+   including one added with **+ Import**, or choose **Read SQLite file**.
+2. Search by word or romanization and combine exact language, topic and gloss
+   selections. The count includes all matching rows, even those below Show more.
+   Search ignores case using browser lowercase after NFC. Menu values preserve
+   case. These filters select rows to copy. The project's separate meaning
+   filter still applies when generating.
+3. Optionally **Relabel the copy**. Each nonblank field replaces that label
+   across the matching subset. Other fields, including original spellings,
+   provenance and romanizations, stay intact. Choose a copy name.
+4. **Save to library** immediately stores an independent collection on this
+   computer, even if the project is unsaved. Names are unique after NFC and
+   case folding. To revise a collection, save a new copy under a different
+   name. There is no overwrite or delete action.
+5. From any project open **Word library**, search saved collections by name
+   and choose **Add to project**. This adds a selected copy with its own
+   weight. Save the project to keep it. For a different subset per source,
+   repeat with different filters and names. Only the copied rows take part
+   in generation and exact-word exclusion.
+
+The library shares the local SQLite storage location with projects. Backups
+embed project copies and exclude the separate library. To transfer a library
+entry, include it in a project backup and save it to the destination library
+after restoring. Each entry allows up to 5,000 rows and 3.6 MB of compact
+row JSON. Each stored copy consumes additional local disk space.
+
+### Read a selected SQLite file
+
+Choose a **trusted standalone export** up to 2,000,000 bytes. Close the
+database writer first. WAL files, encrypted files, views, triggers, virtual
+tables, generated columns and custom indexes are unsupported. Choose a
+table and map a text column to word. Map other text columns explicitly or
+leave them skipped. Matching standard names are preselected. NULL metadata
+becomes empty text. Preview validates the whole mapped table before filtering.
+No table joins, SQL input or server file paths are accepted.
+
+The browser sends the complete selected file to the loopback process for
+schema inspection and again for extraction. Use a dedicated export containing
+only data you intend to share with that process. A separate Python worker
+opens the bytes in memory with defensive SQLite settings and query-only
+mode. Each call has a four-second timeout, an instruction budget, a 64-entry
+schema limit, 64 columns per table and a 65,536-byte SQLite record limit.
+The worker checks storage integrity with application CHECK expressions disabled.
+It does not provide OS sandboxing. Keep SQLite updated and only use
+files you trust. This optional adapter requires Python 3.12+ with SQLite
+deserialization and defensive connection options. CSV remains available
+on other builds.
 
 ## Bring a collection
 
@@ -212,6 +262,10 @@ Run `CHROMIUM=/usr/bin/chromium python browser_projects.py` for the project
 smoke test. It starts its own isolated servers with temporary storage and
 restarts between desktop and mobile configurations. Add `TEST_MLP=1` to
 exercise neural sampling and replay after restart. Both runs check version 1, 2 and 3 restore.
+
+Run `CHROMIUM=/usr/bin/chromium python browser_library.py` to exercise
+the synthetic SQLite import, preview, two independent projects and restart.
+Set `EVIDENCE` to an existing directory for optional Chromium screenshots.
 
 Original CPU baseline from the repository root, using a fresh temporary folder
 
