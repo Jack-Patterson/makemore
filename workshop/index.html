@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>makemore • Word workshop</title>
+<link rel="stylesheet" href="/style.css">
+<script defer src="/app.js"></script>
+<script defer src="/library.js"></script>
+<header><b><i>m</i> makemore</b><span>● &nbsp; Local session</span><button id="saves">Bookmarks (0)</button></header>
+<main>
+<fieldset id="library" disabled>
+<legend>Local project</legend>
+<strong id="projectState" role="status"></strong>
+<button id="new">New</button><button id="open">Open</button>
+<button id="save" class="primary">Save</button><button id="copy">Save as</button>
+<button id="backup">Backup</button><button id="restore">Restore</button>
+<button id="recipes">Recipes</button>
+</fieldset>
+<div class="intro"><div><h1>Word workshop</h1><p>Invent spellings from a blend of collections. Labels guide selection only.</p></div>
+<label>Starting point<select id="preset"><option>Worried · three voices</option><option>French names · Val</option><option>Coast + Dunes · readable</option></select></label></div>
+<a href="#batch" class="jump">Jump to generator and results ↓</a><div class="layout">
+<form id="settings">
+<section>
+<h2>01 &nbsp; Source mix</h2>
+<div class="two"><button type="button" id="shelf">Word library</button>
+<button type="button" id="add">+ Import</button></div>
+<p>Select collections and set relative weights.</p>
+<div id="sources"></div>
+<div class="two"><label>Language<select name="language"></select></label><label>Topic<select name="topic"></select></label></div>
+<label>Meaning or topic phrase<input name="meaning" value="worried" placeholder="Any gloss or topic" maxlength="120"></label>
+<button type="button" id="inspect">Inspect matching rows</button>
+</section>
+<section>
+<h2>02 &nbsp; Hard rules</h2>
+<div class="two"><label>Min letters<input name="min" type="number" min="1" max="24" value="5" required></label><label>Max letters<input name="max" type="number" min="1" max="24" value="9" required></label></div>
+<div class="three"><label>Prefix<input name="prefix"></label><label>Contains<input name="infix"></label><label>Suffix<input name="suffix"></label></div>
+<label class="check"><input type="checkbox" name="novel" checked>Exclude selected collections’ words</label>
+<details id="more"><summary>Alphabet, pattern &amp; diversity</summary>
+<label>Allowed letters<input name="allow" placeholder="Any source letters"></label>
+<label>Banned letters<input name="ban"></label>
+<label>Banned sequences<input name="blocked" placeholder="aa, xx, qz"></label>
+<label>Letter pattern<input name="pattern" placeholder="CVCV?"></label>
+<p>C consonant · V vowel including y · ? any letter</p>
+<label>Minimum pair distance (%)<input type="number" name="diversity" min="0" max="100" value="20" required></label>
+<label class="check"><input type="checkbox" name="romanize">Use supplied romanizations when present</label>
+<label class="check"><input type="checkbox" name="fold">Fold Latin accents to ASCII</label>
+</details>
+</section>
+<section>
+<details id="advanced"><summary>Advanced spelling rules</summary>
+<p>All hard groups apply together with the rules above. Separate alternatives with commas. Use up to six literal spellings per field.</p>
+<div class="two">
+<label>Starts with one<input data-rule="starts" placeholder="Val, Vel"></label>
+<label>Ends with one<input data-rule="ends" placeholder="ie, ine"></label>
+</div>
+<label>Contains at least one<input data-rule="any" placeholder="sh, kh, th"></label>
+<label>Contains every fragment<input data-rule="all" placeholder="r, a"></label>
+<p>Maximum consecutive letters of each kind. Zero means unlimited. C and V describe spelling only, not pronunciation.</p>
+<div class="three">
+<label>Same letter<input data-rule="repeat" type="number" min="0" max="24" value="0" required></label>
+<label>Consonants<input data-rule="consonants" type="number" min="0" max="24" value="0" required></label>
+<label>Vowels<input data-rule="vowels" type="number" min="0" max="24" value="0" required></label>
+</div>
+<label>Soft ranking · fragment and points<input data-rule="favor" placeholder="sh:3, ar:2, i"></label>
+<p>Each match adds 1–9 points once, default 1. Higher totals come first. The generator breaks ties.</p>
+<div class="two"><button id="clearRules" type="button">Clear rules here</button>
+<a href="#batch">Go to generator</a></div>
+</details>
+</section>
+<section><h2>03 &nbsp; Preferences</h2>
+<div class="two"><label>Favor prefix<input name="prefer" placeholder="Val"></label><label>Try on (%)<input name="bias" type="number" min="0" max="100" value="65" required></label></div>
+<label>Generator<select name="neural"><option value="">Weighted n-gram draws</option><option value="yes">N-grams + MLP reranking</option><option value="sample">Sample from makemore MLP</option></select></label>
+<div id="sampling" hidden>
+<div class="two">
+<label>Temperature<input name="temperature" type="number" min="0.2" max="2" step="any" value="1" required></label>
+<label>Top K<input name="topK" type="number" min="0" max="128" value="0" required></label>
+</div>
+<p>Higher temperatures give less likely letters more chances. Top K keeps the K most likely legal letters per draw. Use 0 for all. Rules and favored prefixes can supply fixed letters.</p>
+</div>
+<p>MLP trains on this mix locally. Requires torch and tensorboard.</p>
+</section>
+</form>
+<article id="batch">
+<section class="bar"><label>Seed<input form="settings" name="seed" type="number" value="42" min="0" max="2147483647" required></label><button id="shuffle" aria-label="Randomize seed">Roll</button>
+<label>Results<input form="settings" name="count" type="number" value="12" min="1" max="48" required></label>
+<button form="settings" class="primary" id="go">Generate</button></section>
+<p id="status" role="status"></p>
+<div id="output" hidden>
+<h2>Candidate words<button id="export">Export JSON</button></h2>
+<p id="stats"></p><div id="grid"></div>
+<p>Open a word for spelling evidence. Outputs may coincide with real words. These are inventions without verified translations or language authenticity.</p>
+</div>
+</article>
+</div>
+<footer>No autosave. Save stores all collections, settings, recipes and bookmarks on this computer. Backups include every imported row.</footer>
+</main>
+<dialog id="modal"><button id="close" aria-label="Close">✕</button><div id="content"></div></dialog>
+<template id="importer">
+<form id="upload"><h2>Import a collection</h2>
+<p>UTF-8 TXT (one word per line), CSV with headers or JSON array of objects. Up to 512 KB and 5,000 rows. Words must be 1–40 letters.</p>
+<p>Use word, language, topic, gloss (or meaning), provenance (or source) and optional romanization. Fill missing metadata below.</p>
+<input aria-label="File" type="file" accept=".txt,.csv,.json" required>
+<label>Collection name<input name="title" maxlength="60" required></label>
+<label>Language<input name="language"></label><label>Topic<input name="topic"></label>
+<label>Gloss<input name="gloss"></label><label>Provenance<input name="provenance"></label>
+<p role="alert"></p><button class="primary">Add and select</button></form>
+</template>
+</html>
