@@ -40,8 +40,11 @@ const authorWord = (() => {
     }
   }
 
-  function author(word = '') {
+  async function author(word = '') {
     modal('Author a word');
+    // Render editable controls only after the base choices are ready.
+    const entries = await work(() => post('/library', {action:'list'}));
+    if (!entries) return;
     node('p', (word ? 'Inspired by “' + word + '”. ' : '') +
       'Your spelling and meaning are original choices. No rule checks, scores or translations carry over.', box);
     const group = node('div', '', box, 'two');
@@ -50,20 +53,20 @@ const authorWord = (() => {
     inputs[0].value = word;
     inputs[4].value = word ? 'Authored from candidate ' + word : 'User-authored';
     const base = menu(box, 'Start with', [], 'Empty collection');
+    for (const item of entries) base.add(new Option(item.name + ' · ' + item.size, item.id));
     const title = input(box, 'New collection name');
     node('p', 'Save a permanent library copy with this entry added. Existing collections and projects stay unchanged.', box);
     const save = button('Save new collection', box, async () => {
+      if (save.disabled) return;
+      save.disabled = true;
       const entry = Object.fromEntries(fields.map((key, i) => [key, inputs[i].value]));
       const stored = await work(() => post('/library', {
         action:'author', name:title.value, base:base.value || null, entry
       }));
       if (stored) browse('Saved ' + stored.name + '. Open it below to add a copy to a project.');
+      else save.disabled = false;
     });
     save.className = 'primary';
-    work(async () => {
-      for (const item of await post('/library', {action:'list'}))
-        base.add(new Option(item.name + ' · ' + item.size, item.id));
-    });
   }
 
   function backupLibrary(id = null) {

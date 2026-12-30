@@ -34,20 +34,55 @@ with TemporaryDirectory() as home, sync_playwright() as pw:
         save(p, 'Origin')
         first = backup(p)
         candidate.click()
+        p.route('**/library', lambda route: route.fulfill(status=503, json={'error':'Read failed'}), times=1)
+        p.get_by_text('Author a word').click()
+        box = p.locator('#content')
+        expect(box.locator('[role=alert]')).to_have_text('Read failed')
+        expect(box.get_by_text('Save new collection')).to_have_count(0)
+        p.click('#close')
+        candidate.click()
+
+        # Inspect the DOM before releasing each request to the local server.
+        states = []
+        writes = []
+        p.on('request', lambda r: writes.append(r) if r.url.endswith('/library') and
+             r.post_data_json.get('action') == 'author' else None)
+
+        def inspect_pending(route):
+            states.append(box.evaluate("""el => {
+                const save = el.querySelector('button');
+                if (save) save.click();  // Attempt a second submission.
+                return [el.inert, el.querySelectorAll('input, select').length, save?.disabled];
+            }"""))
+            route.continue_()
+
+        p.route('**/library', inspect_pending, times=1)
         p.get_by_text('Author a word').click()
         expect(p.get_by_label('Word', exact=True)).to_have_value(word)
+        assert states == [[True, 0, None]]
         edit(p, authored)
         p.get_by_label('Romanization (optional)').fill(authored)
         p.get_by_label('New collection name').fill('Storm')
         view(p, 1320)
-        p.get_by_text('Save new collection').click()
-        box = p.locator('#content')
+        submit = p.get_by_text('Save new collection')
+        p.route('**/library', inspect_pending, times=1)
+        with p.expect_response('**/library') as created:
+            submit.click()
+        assert states[-1] == [True, 8, True]
+        payload = created.value.request.post_data_json
+        assert payload['base'] is None and payload['entry']['word'] == authored
+        storm = created.value.json()
         expect(box).to_contain_text('Saved Storm')
+        assert len(writes) == 1
         p.get_by_text('Author a word').click()
         edit(p, authored.upper())
         p.get_by_label('Start with').select_option(label='Storm · 1')
         p.get_by_label('New collection name').fill('Storm II')
-        p.get_by_text('Save new collection').click()
+        with p.expect_response('**/library') as duplicate:
+            submit.click()
+        payload = duplicate.value.request.post_data_json
+        assert duplicate.value.status == 400 and payload['base'] == storm['id']
+        assert payload['entry']['word'] == authored.upper() and payload['name'] == 'Storm II'
         expect(box.locator('[role=alert]')).to_contain_text('already exists')
         edit(p, 'Méral')
         p.get_by_text('Save new collection').click()
