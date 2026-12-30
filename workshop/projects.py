@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from .catalog import clean, validate, spelling
 from .engine import pairs, shape
+from .neural import controls
 
 LIMIT = 3_900_000
 
@@ -37,12 +38,13 @@ def label(name):
     return name
 
 
-def check_recipe(recipe, books, filters):
+def check_recipe(recipe, books, filters, version):
     bounds = dict(seed=(0, 2147483647), count=(1, 48), min=(1, 24), max=(1, 24),
                   diversity=(0, 100), bias=(0, 100))
     text = 'prefix suffix infix allow ban prefer pattern meaning blocked language topic'
     flags = 'novel fold romanize'
-    fields(recipe, 'sources neural ' + text + ' ' + flags + ' ' + ' '.join(bounds))
+    extra = 'temperature topK ' if version == 2 else ''
+    fields(recipe, extra + 'sources neural ' + text + ' ' + flags + ' ' + ' '.join(bounds))
     for key, limits in bounds.items():
         integer(recipe[key], *limits)
     for key in text.split():
@@ -50,7 +52,8 @@ def check_recipe(recipe, books, filters):
               else 24 if key == 'pattern' else 40)
     for key in flags.split():
         require(type(recipe[key]) is bool)
-    require(recipe['neural'] in ('', 'yes'))
+    mode, _, _ = controls(recipe)
+    require(version == 2 or mode != 'sample')
     for key in filters:
         require(recipe[key] in filters[key])
     names = set()
@@ -58,11 +61,12 @@ def check_recipe(recipe, books, filters):
     for source in items(recipe['sources'], 16):
         if 'matched' in source:
             fields(source, 'name weight matched')
-            integer(source['matched'], 0, 5000)
         else:
             fields(source, 'name weight')
         name = source['name']
         require(name in books and name not in names)
+        if 'matched' in source:
+            integer(source['matched'], 0, books[name])
         names.add(name)
         integer(source['weight'], 1, 10)
         total += books[name]
@@ -72,7 +76,7 @@ def check_recipe(recipe, books, filters):
 
 def snapshot(data):
     fields(data, 'version collections current recipes bookmarks')
-    integer(data['version'], 1, 1)
+    integer(data['version'], 1, 2)
     books, ids = {}, set()
     filters = {'language': {''}, 'topic': {''}}
     for book in items(data['collections'], 16):
@@ -89,7 +93,7 @@ def snapshot(data):
         for key in filters:
             filters[key].update(row[key] for row in rows)
     require(books, 'A project needs a collection.')
-    check_recipe(data['current'], books, filters)
+    check_recipe(data['current'], books, filters, data['version'])
     weights = {b['name']: b['weight'] for b in data['collections']}
     require(all(weights[s['name']] == s['weight'] for s in data['current']['sources']))
     names = set()
@@ -98,11 +102,11 @@ def snapshot(data):
         name = label(entry['name'])
         require(name not in names, 'Duplicate recipe.')
         names.add(name)
-        check_recipe(entry['recipe'], books, filters)
+        check_recipe(entry['recipe'], books, filters, data['version'])
     words = set()
     for entry in items(data['bookmarks'], 500):
         fields(entry, 'recipe candidate')
-        sources = check_recipe(entry['recipe'], books, filters)
+        sources = check_recipe(entry['recipe'], books, filters, data['version'])
         r = entry['candidate']
         fields(r, 'word pattern score preferred corpus overlaps')
         w = r['word']
@@ -114,9 +118,11 @@ def snapshot(data):
         require(score is None or type(score) in (float, int) and math.isfinite(score))
         require(isinstance(r['overlaps'], dict) and r['overlaps'].keys() <= sources)
         for shared in r['overlaps'].values():
-            require(set(items(shared, 23)) <= pairs(w))
+            require(set(items(shared, 23)) <= pairs(w) and len(shared) == len(set(shared)))
     body = json.dumps(data, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
-    require(len(body.encode()) <= LIMIT, 'Project exceeds 3.9 MB.')
+    # Leave room for two new controls on all 601 recipes in a full v1 project.
+    limit = LIMIT + (20_000 if data['version'] == 2 else 0)
+    require(len(body.encode()) <= limit, f'Project exceeds {limit/1e6:g} MB.')
     return body
 
 

@@ -64,6 +64,13 @@ function addBook(name, rows, selected, id = crypto.randomUUID().replaceAll('-', 
     }
   }
 }
+function samplingControls() {
+  $('sampling').hidden = controls.neural.value !== 'sample';
+  for (const input of $('sampling').querySelectorAll('input')) {
+    if ($('sampling').hidden && !input.validity.valid) input.value = input.defaultValue;
+  }
+}
+controls.neural.onchange = samplingControls;
 function settings() {
   const data = {sources:[]};
   for (const el of controls) {
@@ -186,14 +193,20 @@ form.onsubmit = async e => {
   invalidate(false);
   const version = revision, data = settings();
   $('go').disabled = true;
-  $('status').textContent = data.neural ? 'Training and ranking locally…' : 'Sampling…';
+  $('status').textContent = data.neural === 'sample' ? 'Training and sampling locally…' :
+    data.neural ? 'Training and ranking locally…' : 'Sampling…';
   try {
-    const {matches,attempts,results} = await post('/run',data);
+    const {matches,attempts,results,training} = await post('/run',data);
     if (revision !== version) return;
     data.sources = data.sources.map(({name,weight}) => ({name,weight,matched:matches[name].length}));
     batch = {recipe:data, words:results};
     $('stats').textContent = results.length + ' words · ' + attempts + ' draws · ' +
       data.sources.map(s => s.name + ' (' + s.matched + ')').join(' + ');
+    if (data.neural === 'sample') {
+      batch.trainingDraws = training;
+      $('stats').textContent += ' · MLP training draws with replacement · ' +
+        data.sources.map(s => s.name + ' (' + (Object.hasOwn(training, s.name) ? training[s.name] : 0) + ')').join(' + ');
+    }
     $('status').textContent = results.length < data.count ? 'Partial set. Try less restrictive rules or lower diversity.' : '';
     refresh();
     $('output').hidden = false;
@@ -204,6 +217,7 @@ form.onsubmit = async e => {
 $('preset').onchange = () => {
   invalidate();
   form.reset();
+  samplingControls();
   const mode = $('preset').selectedIndex;
   for (const [name, b] of books) {
     b.check.checked = [['Coast','Dunes','Vale'],['French given names'],['Coast','Dunes']][mode].includes(name);
@@ -240,7 +254,7 @@ function recipe() {
 function snapshot() {
   if (!form.reportValidity()) throw Error('Check the recipe fields.');
   return {
-    version:1, current:recipe(),
+    version:2, current:recipe(),
     collections:Array.from(books, ([name,b]) => ({name,id:b.id,rows:b.rows,weight:+b.weight.value})),
     recipes:Array.from(recipes, ([name,recipe]) => ({name,recipe})),
     bookmarks:[...saved.values()]
@@ -258,6 +272,7 @@ function applyRecipe(data) {
     b.check.checked = !!match;
     if (match) b.weight.value = b.meter.value = match.weight;
   }
+  samplingControls();
   $('more').open = true;
 }
 function use(data) {
@@ -276,6 +291,12 @@ function loadProject(meta, data) {
   for (const field of ['language','topic']) controls[field].replaceChildren(new Option('All',''));
   active = meta;
   if (data) {
+    // Upgrade only the validated in-memory copy, after checksum verification.
+    if (data.version === 1) {
+      for (const r of [data.current, ...data.recipes.map(x => x.recipe), ...data.bookmarks.map(x => x.recipe)]) {
+        Object.assign(r, {temperature:1, topK:0});
+      }
+    }
     for (const b of data.collections) {
       addBook(b.name,b.rows,false,b.id);
       const book = books.get(b.name);
@@ -356,7 +377,7 @@ $('backup').onclick = () => {
 };
 $('restore').onclick = () => {
   const box = modal('Restore a backup');
-  node('p','Open a version 1 project JSON as an unsaved copy. Save under a new name to keep it.',box);
+  node('p','Open a version 1 or 2 project JSON as an unsaved copy. Save under a new name to keep it.',box);
   const file = node('input','',node('label','Project backup',box));
   file.type = 'file';
   file.accept = '.json';

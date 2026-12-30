@@ -155,3 +155,69 @@ class Workshop(unittest.TestCase):
         scores = [r['score'] for r in out['results']]
         self.assertTrue(all(s < 0 for s in scores))
         self.assertEqual(scores,sorted(scores,reverse=True))
+
+    def test_model_controls(self):
+        for settings in [dict(neural='unknown'), dict(neural=0), dict(temperature=True),
+                         dict(temperature=.19), dict(temperature=2.1), dict(temperature=float('nan')),
+                         dict(topK=False), dict(topK=129), dict(topK=1.5)]:
+            with self.assertRaises(ValueError):
+                run(request(**settings))
+        with patch.dict('sys.modules', {'torch': None}), self.assertRaisesRegex(ValueError, 'Install'):
+            run(request(neural='sample'))
+
+
+@unittest.skipUnless(all(importlib.util.find_spec(m) for m in ['torch','tensorboard']), 'optional MLP')
+class Sampling(unittest.TestCase):
+    def test_greedy_logits(self):
+        # Independently decode using the complete prefix and upstream start token.
+        from workshop.neural import train
+        data = request(neural='sample', meaning='worried', seed=8, min=8, max=8,
+                       novel=False, topK=1, ban='r')
+        torch, model, dataset, *_ = train(select(data)[0], [], 8)
+        ids = [0]
+        with torch.no_grad():
+            for _ in range(8):
+                values = model(torch.tensor([ids]))[0][0,-1]
+                ids.append(max((i for i,c in dataset.itos.items() if c != 'r'),
+                               key=lambda i: values[i].item()))
+        out = run(data)
+        self.assertEqual([r['word'] for r in out['results']], [dataset.decode(ids[1:])])
+        self.assertEqual(out['attempts'], 512)
+
+    def test_rules(self):
+        data = request(neural='sample', meaning='worried', prefix='É', infix='ra', suffix='n',
+                       pattern='VCVCVCVC', allow='éarnvlomi', ban='m', blocked='la,ri')
+        out = run(data)
+        self.assertEqual(out, run(data))
+        self.assertTrue(out['results'])
+        for r in out['results']:
+            w = r['word']
+            self.assertRegex(w, '^é[rnvl][aio][rnvl][aio][rnvl][aio]n$')
+            self.assertIn('ra', w)
+            self.assertNotRegex(w, 'la|ri')
+            self.assertIsNone(r['score'])
+        normal = request(neural='sample', meaning='worried')
+        self.assertNotEqual(run(normal)['results'], run(dict(normal,temperature=.2))['results'])
+        preferred = run(dict(normal, prefer='val', bias=100))
+        self.assertTrue(all(r['word'].startswith('val') for r in preferred['results']))
+
+    def test_no_fallback(self):
+        data = dict(neural='sample', min=2, max=2, sources=[
+            dict(name='K', weight=1, rows=[dict(word=w) for w in ('가','ᄀ','ᅡ','가나')])])
+        for extra in [dict(allow='x'),dict(prefix='가나'),dict(prefix='ᄀ', suffix='ᅡ', novel=False),
+                      dict(prefix='가', blocked='가')]:
+            with self.assertRaisesRegex(ValueError, '512'):
+                run(dict(data, **extra))
+
+    def test_training_mix(self):
+        def sample(weight):
+            sources = [dict(name=k, weight=n, rows=[dict(word=w, topic='Sky')]*size)
+                       for k,n,w,size in [('A',weight,'aaaa',1), ('B',11-weight,'bbbb',20)]]
+            sources.append(dict(name='Other',weight=10,rows=[dict(word='zzz')]))
+            out = run(dict(neural='sample', sources=sources, topic='Sky', novel=False,
+                           min=1, max=1, count=1, topK=1))
+            self.assertEqual(set(out['training']), {'A','B'})
+            self.assertEqual(sum(out['training'].values()), 128)
+            self.assertGreater(out['training']['A' if weight == 10 else 'B'], 100)
+            return out['results'][0]['word']
+        self.assertEqual((sample(10), sample(1)), ('a','b'))

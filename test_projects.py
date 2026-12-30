@@ -83,3 +83,29 @@ class Projects(unittest.TestCase):
             for key in ['meaning','gloss','language','topic','source','provenance','romanization']:
                 with self.assertRaises(ValueError):
                     parse(dict(format='json', text=json.dumps([{'word':'zena', key:value}])))
+
+    def test_sampling_snapshot(self):
+        recipe = dict(self.data['current'], neural='sample', temperature=.7, topK=4)
+        data = dict(self.data, version=2, current=recipe)
+        self.assertEqual(restore(json.loads(backup(data))), data)
+        for change in [dict(temperature=False),dict(topK=-1),dict(neural=True),dict(neural='bad')]:
+            with self.assertRaises(ValueError):
+                snapshot(dict(data, recipes=[dict(name='test', recipe=dict(recipe, **change))]))
+        with self.assertRaises(ValueError):
+            snapshot(dict(self.data, current=dict(self.data['current'], neural='sample')))
+        self.assertEqual(self.read(), self.data)
+
+    def test_evidence_bounds(self):
+        candidate = dict(word='val', pattern='CVC', preferred=False, corpus=False,
+                         score=None, overlaps={'A':['va']})
+        recipe = self.data['current']
+        recipe['sources'][0]['matched'] = 1
+        self.data['bookmarks'] = [dict(recipe=recipe, candidate=candidate)]
+        snapshot(self.data)
+        candidate['overlaps']['A'].append('va')
+        with self.assertRaises(ValueError):
+            snapshot(self.data)
+        candidate['overlaps']['A'].pop()
+        recipe['sources'][0]['matched'] = 2
+        with self.assertRaises(ValueError):
+            snapshot(self.data)

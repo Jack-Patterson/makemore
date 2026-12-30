@@ -4,7 +4,7 @@ From this checkout, run `python -m workshop` (tested with Python 3.12).
 Open http://127.0.0.1:8765 and keep the terminal running. Stop with Ctrl+C.
 Use that numeric host, since the server checks both Host and Origin.
 The default engine needs only Python's standard library and a modern browser.
-For optional neural ordering install CPU PyTorch and TensorBoard in the same
+For optional neural sampling and reranking install CPU PyTorch and TensorBoard in the same
 Python environment. The original CLI also imports TensorBoard.
 
 ## Keep a local project
@@ -27,13 +27,20 @@ Python environment. The original CLI also imports TensorBoard.
    **Generate**. There is no autosave, automatic reopening or revision history.
    Invalid or impossible rule combinations can be saved as drafts. Generation
    still checks every rule.
-5. **Backup** downloads a portable, plain UTF-8 JSON version 1 snapshot of
+5. **Backup** downloads a portable, plain UTF-8 JSON version 2 snapshot of
    the current work, including unsaved changes and all imported data.
    **Restore** validates its structure, limits and SHA-256 checksum before
    loading an unsaved copy. Give it a new name with Save. The checksum detects
    accidental changes only. Keep an unedited backup on trusted storage.
    Project names and database revisions stay local. Batch and bookmark
    exports omit raw rows and cannot restore a project.
+
+Version 1 projects and backups still open. After validation the UI adds
+temperature 1 and top K 0 to each recipe in memory and keeps the original
+generator choice. Only an explicit save updates the database. New backups
+require a version 2 reader. Bookmark overlap pairs must be unique and matched
+counts cannot exceed collection sizes. These checks do not authenticate
+evidence or establish who created a backup.
 
 Storage defaults to `~/.makemore/workshop.sqlite3`. Set `MAKEMORE_HOME` to
 an absolute private local directory before starting Python to change it.
@@ -98,13 +105,13 @@ transforms for exact exclusion but do not constrain the sampling alphabet.
 
 ## How generation works
 
-Each matching row contributes its collection weight divided by its collection's
-matching row count to character counts. Longer words contribute more transitions.
+For n-grams, each matching row contributes its collection weight divided by
+its collection's matching row count to character counts. Longer words contribute more transitions.
 For each free position sample after the last two characters, skipping directly
 to one-character context 24% of the time. Back off to shorter contexts when
 necessary. Weights influence probabilities without guaranteeing per-word
-representation. Length and positions of required fragments are sampled from
-compatible layouts. There is no learned end token in the proposal engine.
+representation. All modes sample length and required fragment positions
+from compatible layouts. These layouts determine where each word ends.
 
 Hard fragments can overlap. Fixed letters can introduce new characters. The
 allowed alphabet restricts sampling without adding unseen transitions.
@@ -119,21 +126,41 @@ normalization, the proposal is discarded before novelty checks, even when
 exclusion is off. This keeps length and fragment rules exact in accepted words.
 
 The soft prefix percentage controls attempts, with hard rules taking priority.
-It does not specify a final quota. The optional upstream makemore MLP trains
-from scratch on 128 weighted row draws for 60 CPU updates of 24 examples.
-It reorders the same proposals by average next-token log probability including
-the end token before diversity selection. Scores are in-sample spelling
-preferences. No checkpoints are read or written. Keep the seed, data order,
-settings and software environment fixed for repeatability.
+It does not specify a final quota. Choose a **Generator** in Preferences.
+
+* **Weighted n-gram draws** is the default. It needs no neural packages.
+* **N-grams + MLP reranking** orders the same proposals by average next-token
+  log probability including the end token before diversity selection.
+* **Sample from makemore MLP** uses the upstream network's next-character
+  logits at every free position. Templates set the length and required
+  fragments. A favored prefix may also fill slots. A fully fixed proposal
+  needs no model draws. Only letters in the sampled training rows can fill
+  free positions. An unseen fixed letter uses the model's blank embedding
+  in the three-token context. The end token is masked out. Alphabet, pattern
+  and blocked sequence checks mask illegal letters before top K truncation.
+  K=1 takes the strongest remaining prediction and K=0 keeps all (maximum
+  128). Temperature (0.2–2) divides logits before softmax. Try 0.7 for
+  stronger preferences or 1.5 to explore. Dead ends discard the proposal.
+  No n-gram fallback runs. Try relaxing rules or raising K if results run out.
+
+Both MLP modes train from scratch for 60 CPU updates of 24 examples
+drawn from 128 training rows sampled with replacement. Each draw chooses
+a matching collection by relative weight and then a uniform matching row.
+Sampling mode shows these 128 draw counts in the results and batch export.
+A rare collection can be missed. Counts describe the training pool only.
+Scores and outputs reflect spelling patterns, with no verified translations
+or guarantee of linguistic authenticity. No checkpoints are read or written.
+Keep the seed, data order, settings and software environment fixed for repeatability.
 
 ## Limits and privacy
 
 * 16 collections including demos, 512,000 bytes per file, 5,000 selected rows,
   128 distinct matching source and fragment letters, 4 MB JSON request cap.
   Browser imports allow 3.6 MB of combined row JSON. Projects allow 100
-  named recipes, 500 bookmarks and 3.9 MB of compact JSON in total.
-* Up to 48 results of 1–24 letters, 1,800 attempts or four times the requested
-  count in unique proposals, whichever comes first. Partial or empty batches
+  named recipes, 500 bookmarks and 3.92 MB (3.9 MB in version 1) of compact JSON in total.
+* Up to 48 results of 1–24 letters, 512 attempts for direct MLP sampling
+  or 1,800 for n-grams, stopping early at four times the requested
+  count in unique proposals. Partial or empty batches
   can reflect search limits even when solutions exist.
 * Loopback only. No external resources, analytics or application request logs.
   Selected rows go to the local process for generation. Saving a project or
@@ -141,14 +168,15 @@ settings and software environment fixed for repeatability.
 
 ## Verification
 
-Run `python -m unittest -v`. The neural case skips without optional dependencies.
+Run `python -m unittest -v`. Neural cases skip without optional dependencies.
 For the browser smoke test start the server separately, install Playwright
 and run `CHROMIUM=/usr/bin/chromium TEST_MLP=1 python browser_smoke.py`.
 Omit TEST_MLP without neural dependencies. Omit CHROMIUM for Playwright's browser.
 
 Run `CHROMIUM=/usr/bin/chromium python browser_projects.py` for the project
 smoke test. It starts its own isolated servers with temporary storage and
-restarts between desktop and mobile configurations.
+restarts between desktop and mobile configurations. Add `TEST_MLP=1` to
+exercise neural sampling and replay after restart. Both runs check v1 restore.
 
 Original CPU baseline from the repository root, using a fresh temporary folder
 

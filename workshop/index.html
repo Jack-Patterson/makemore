@@ -45,7 +45,14 @@
 </section>
 <section><h2>03 &nbsp; Preferences</h2>
 <div class="two"><label>Favor prefix<input name="prefer" placeholder="Val"></label><label>Try on (%)<input name="bias" type="number" min="0" max="100" value="65" required></label></div>
-<label>Order<select name="neural"><option value="">Weighted n-gram draws</option><option value="yes">Rerank with makemore MLP</option></select></label>
+<label>Generator<select name="neural"><option value="">Weighted n-gram draws</option><option value="yes">N-grams + MLP reranking</option><option value="sample">Sample from makemore MLP</option></select></label>
+<div id="sampling" hidden>
+<div class="two">
+<label>Temperature<input name="temperature" type="number" min="0.2" max="2" step="any" value="1" required></label>
+<label>Top K<input name="topK" type="number" min="0" max="128" value="0" required></label>
+</div>
+<p>Higher temperatures give less likely letters more chances. Top K keeps the K most likely legal letters per draw. Use 0 for all. Rules and favored prefixes can supply fixed letters.</p>
+</div>
 <p>MLP trains on this mix locally. Requires torch and tensorboard.</p>
 </section>
 </form>

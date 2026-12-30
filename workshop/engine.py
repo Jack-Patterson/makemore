@@ -4,8 +4,10 @@ import unicodedata
 from collections import Counter, defaultdict
 
 from .catalog import clean, select, spelling
+from .neural import controls
 
 ATTEMPTS = 1800
+MLP_ATTEMPTS = 512
 
 
 def shape(c):
@@ -14,6 +16,32 @@ def shape(c):
 
 def pairs(word):
     return {word[i:i+2] for i in range(len(word)-1)}
+
+
+def ngram_sampler(groups):
+    # Normalize each collection by row count so duplicating the file has no advantage.
+    table = defaultdict(Counter)
+    for weight, words in groups.values():
+        for word in words:
+            history = '^^'
+            for c in word:
+                for key in ('', history[-1], history):
+                    table[key][c] += weight / len(words)
+                history = history[-1] + c
+
+    def draw(word, allowed, rng):
+        history = ('^^' + word)[-2:]
+        keys = [history, history[-1], '']
+        if rng.random() < .24:
+            keys.pop(0)
+        for key in keys:
+            options = table.get(key, {})
+            chars = [c for c in options if allowed(c)]
+            if chars:
+                return rng.choices(chars, weights=[options[c] for c in chars])[0]
+        return ''
+
+    return draw
 
 
 def run(data):
@@ -33,6 +61,10 @@ def run(data):
         value = clean(data.get(key, ''), 40)
         return spelling(value, data.get('fold')) if value else ''
 
+    # Older direct callers used a boolean for reranking.
+    if type(data.get('neural')) is bool:
+        data = dict(data, neural='yes' if data['neural'] else '')
+    mode, temperature, top = controls(data)
     seed = number('seed', 42, 0, 2147483647)
     rng = random.Random(seed)
     count = number('count', 12, 1, 48)
@@ -78,25 +110,22 @@ def run(data):
     if not templates:
         raise ValueError('Required fragments, lengths and pattern cannot fit together.')
 
-    # Normalize each collection by row count so duplicating the file has no advantage.
-    table = defaultdict(Counter)
-    evidence = {}
-    for name, (weight, words) in groups.items():
-        evidence[name] = set()
-        for word in words:
-            evidence[name].update(pairs(word))
-            history = '^^'
-            for c in word:
-                for key in ('', history[-1], history):
-                    table[key][c] += weight / len(words)
-                history = history[-1] + c
+    evidence = {name: {pair for w in words for pair in pairs(w)}
+                for name, (_, words) in groups.items()}
+    training = {}
+    if mode == 'sample':
+        from .neural import sampler
+        draw, training = sampler(groups, seed, temperature, top)
+    else:
+        draw = ngram_sampler(groups)
 
     forbidden = defaultdict(set)
     for fragment in blocked:
         forbidden[fragment[:-1]].add(fragment[-1])
     widths = sorted({len(k) for k in forbidden})
     pool = {}
-    for attempt in range(1, ATTEMPTS+1):
+    limit = MLP_ATTEMPTS if mode == 'sample' else ATTEMPTS
+    for attempt in range(1, limit+1):
         slots = rng.choice(templates)
         boost = prefer if len(prefer) <= len(slots) and rng.randrange(100) < bias else ''
         word = ''
@@ -106,22 +135,14 @@ def run(data):
             if forced:
                 word += forced
             else:
-                history = ('^^' + word)[-2:]
-                keys = [history, history[-1], '']
-                if rng.random() < .24:
-                    keys.pop(0)
                 avoid = set()
                 for size in widths:
                     if size <= i:
                         avoid.update(forbidden.get(word[i-size:], ()))
-                for key in keys:
-                    options = table.get(key, {})
-                    chars = [c for c in options if c not in avoid and fits(i, c)]
-                    if chars:
-                        word += rng.choices(chars, weights=[options[c] for c in chars])[0]
-                        break
-                else:
+                letter = draw(word, lambda c: c not in avoid and fits(i, c), rng)
+                if not letter:
                     break
+                word += letter
             if any(word.endswith(b) for b in blocked):
                 break
         else:
@@ -134,9 +155,9 @@ def run(data):
             if len(pool) >= count*4:
                 break
     if not pool:
-        raise ValueError('No result in 1,800 attempts. Relax rules or broaden the source selection.')
+        raise ValueError(f'No result in {limit:,} attempts. Relax rules or broaden the source selection.')
     ranking = {}
-    if data.get('neural'):
+    if mode == 'yes':
         from .neural import scores
         ranking = dict(zip(pool, scores(groups, list(pool), seed)))
     results = []
@@ -152,4 +173,4 @@ def run(data):
                             overlaps={name: sorted(grams & found) for name, found in evidence.items()}))
         if len(results) == count:
             break
-    return dict(results=results, attempts=attempt, matches=matches)
+    return dict(results=results, attempts=attempt, matches=matches, training=training)

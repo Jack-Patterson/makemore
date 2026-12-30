@@ -1,4 +1,5 @@
 """End-to-end project test with an isolated data directory and real process restart."""
+import hashlib
 import json
 import os
 import subprocess
@@ -8,6 +9,7 @@ from tempfile import TemporaryDirectory
 
 from playwright.sync_api import sync_playwright, expect
 
+sampling = os.getenv('TEST_MLP')
 SERVER = """
 from workshop.__main__ import Handler, ThreadingHTTPServer
 with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
@@ -23,6 +25,7 @@ def session(browser, home, width):
     try:
         origin = 'http://127.0.0.1:' + str(int(proc.stdout.readline()))
         page = browser.new_page(viewport=dict(width=width, height=860))
+        expect.set_options(timeout=20000)
         errors = []
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.on('dialog', lambda dialog: dialog.accept())
@@ -83,6 +86,14 @@ def restore(page, content):
 with TemporaryDirectory() as home, sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM'))
     with session(browser, home, 1320) as p:
+        if sampling:
+            for name in ('constructor', 'toString', '__proto__'):
+                p.click('#add')
+                p.set_input_files('#upload input[type=file]', dict(
+                    name='other.txt', mimeType='text/plain', buffer=b'other'))
+                p.fill('[name=title]', name)
+                p.click('#upload button')
+                p.wait_for_selector('#modal', state='hidden')
         p.click('#add')
         p.set_input_files('#upload input[type=file]', dict(name='words.csv', mimeType='text/csv',
             buffer=b'word,language,topic,meaning,source,romanization\nzena,T,Sky,worried,sample,zina\nloma,T,Sky,worried,sample,luma'))
@@ -94,10 +105,20 @@ with TemporaryDirectory() as home, sync_playwright() as pw:
         p.fill('[name=prefix]', 'Val')
         p.click('#more summary')
         p.check('[name=romanize]')
+        if sampling:
+            p.select_option('[name=neural]', 'sample')
+            p.fill('[name=temperature]', '0.85')
+            p.fill('[name=topK]', '3')
         p.locator('.source input[type=range]').last.press('End')
         p.locator('.source input[type=range]').nth(3).press('Home')
         p.click('#go')
         p.locator('[aria-pressed]').first.click()
+        if sampling:
+            expect(p.locator('#stats')).to_contain_text('Cloud (128)')
+            draws = p.inner_text('#stats').split('MLP training draws with replacement · ')[1]
+            assert 'constructor (0) + toString (0) + __proto__ (0) + Cloud (128)' in draws, draws
+            words = p.locator('.word').all_text_contents()
+            assert all(w.startswith('val') and set(w[3:]) <= set('zinalum') for w in words)
         p.click('#recipes')
         p.get_by_label('Recipe name').fill('Val words')
         p.get_by_text('Add current recipe').click()
@@ -132,12 +153,20 @@ with TemporaryDirectory() as home, sync_playwright() as pw:
         assert backup(p) == second
         open_project(p, 'Alpha')
         assert backup(p) == first
+        if sampling:
+            p.select_option('[name=neural]', '')
         p.fill('[name=prefix]', 'Other')
         p.click('#recipes')
         p.get_by_text('Val words', exact=True).click()
         assert p.input_value('[name=prefix]') == 'Val'
         p.click('#go')
         expect(p.locator('[aria-pressed]').first).to_have_attribute('aria-pressed','true')
+        if sampling:
+            assert p.input_value('[name=neural]') == 'sample'
+            assert p.input_value('[name=temperature]') == '0.85'
+            assert p.input_value('[name=topK]') == '3'
+            assert p.locator('.word').all_text_contents() == words
+            assert p.evaluate('document.body.scrollWidth') <= 390
         for raw in (b'{', b'{"version":2}', first.replace(b'zena', b'zero'), b'x'*4000001):
             restore(p, raw)
             p.wait_for_selector('#content [role=alert]')
@@ -160,5 +189,19 @@ with TemporaryDirectory() as home, sync_playwright() as pw:
         open_project(p, 'Restored')
         assert backup(p) == second
         assert p.evaluate('document.body.scrollWidth') <= 390
+        # Recreate a version 1 file with all three recipe locations.
+        data['version'] = 1
+        for r in [data['current'], data['recipes'][0]['recipe'], data['bookmarks'][0]['recipe']]:
+            r['neural'] = 'yes'
+            del r['temperature'], r['topK']
+        raw = json.dumps(data, ensure_ascii=False, separators=(',', ':')).encode()
+        restore(p, json.dumps(dict(project=data, sha256=hashlib.sha256(raw).hexdigest())).encode())
+        status(p, 'Untitled · Unsaved')
+        upgraded = json.loads(backup(p))['project']
+        assert upgraded['version'] == 2
+        for r in [upgraded['current'], upgraded['recipes'][0]['recipe'], upgraded['bookmarks'][0]['recipe']]:
+            assert (r['neural'], r['temperature'], r['topK']) == ('yes', 1, 0)
+        open_project(p, 'Alpha')
+        assert backup(p) == first
     browser.close()
     print('Project reload, restart, isolation, invalid restore, copy and backup passed.')
