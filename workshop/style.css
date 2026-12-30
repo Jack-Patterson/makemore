@@ -69,3 +69,5 @@ footer{padding:18px 0}
 .projectChoice{white-space:normal;overflow-wrap:anywhere;text-align:left;display:block;margin:6px 0}
 #content .row{flex-wrap:wrap}
 @media(max-width:800px){#projectState{width:100%}#library button{flex:auto;padding:8px}}
+#advanced a{color:var(--green);align-self:center;text-align:center;font-size:14px}
+@media(min-width:801px){#batch:has(#output[hidden]){position:sticky;top:14px}}

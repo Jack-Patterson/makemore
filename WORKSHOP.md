@@ -25,9 +25,9 @@ Python environment. The original CLI also imports TensorBoard.
    If another tab saved first, use Save as or reopen to discard your edits.
 4. After reload or restart use **Open** to select a saved project, then
    **Generate**. There is no autosave, automatic reopening or revision history.
-   Invalid or impossible rule combinations can be saved as drafts. Generation
+   Syntactically valid but impossible rule combinations can be saved as drafts. Generation
    still checks every rule.
-5. **Backup** downloads a portable, plain UTF-8 JSON version 2 snapshot of
+5. **Backup** downloads a portable, plain UTF-8 JSON version 3 snapshot of
    the current work, including unsaved changes and all imported data.
    **Restore** validates its structure, limits and SHA-256 checksum before
    loading an unsaved copy. Give it a new name with Save. The checksum detects
@@ -35,10 +35,10 @@ Python environment. The original CLI also imports TensorBoard.
    Project names and database revisions stay local. Batch and bookmark
    exports omit raw rows and cannot restore a project.
 
-Version 1 projects and backups still open. After validation the UI adds
-temperature 1 and top K 0 to each recipe in memory and keeps the original
-generator choice. Only an explicit save updates the database. New backups
-require a version 2 reader. Bookmark overlap pairs must be unique and matched
+Versions 1 and 2 still open with no advanced rules enabled. After validation
+the UI adds temperature 1 and top K 0 to version 1 recipes in memory.
+Both versions keep their original generator choice. Only an explicit save updates the database. New backups
+require a version 3 reader. Bookmark overlap pairs must be unique and matched
 counts cannot exceed collection sizes. These checks do not authenticate
 evidence or establish who created a backup.
 
@@ -69,6 +69,41 @@ All three style collections are synthetic exercises. Glosses are invented
 labels. The French list illustrates common names without frequency claims.
 The workshop does not use names.txt. No generated result is guaranteed to be
 new, pronounceable, culturally appropriate or a valid translation.
+
+## Advanced spelling rules
+
+Start with **Worried** and open **Advanced spelling rules**. Try these values
+together to invent a name with an English-style or Arabic-inspired spelling.
+
+| Field | Example | Effect |
+| --- | --- | --- |
+| Starts with one | `sh, kh` | Require one of these beginnings |
+| Ends with one | `en, ir` | Require one of these endings |
+| Contains at least one | `i, o` | Require either letter anywhere |
+| Contains every fragment | `r, a` | Require both, in either order |
+| Same letter / consonants / vowels | `1` / `2` / `2` | Forbid doubled letters and runs of three consonants or vowels |
+| Soft ranking | `sh:3, ar:2` | Award three points for sh and two for ar |
+
+For the French starting point clear the simple Val prefix, then try
+`Val, Vél` with endings `ie, ine`. Leaving Val fixed would exclude Vél.
+Use **Banned sequences** above to forbid fragments. Groups combine with
+all simple rules and may overlap. The clear button inside the editor resets
+only advanced fields. Limits of zero allow unlimited runs.
+
+Each list accepts up to six distinct comma-separated letter fragments,
+1–24 letters each, 120 characters total. Matching uses the same lowercase,
+NFC and optional folding as the corpus. Only soft fragments take an optional
+single weight from 1 to 9 (default 1). No regex syntax is evaluated.
+Every generator places hard fragments into compatible slots before drawing
+free letters. Alternative placements are sampled, so shorter fragments may
+have more chances. Run violations reject the attempt. This bounded search
+can miss a valid layout. Tight rules can leave few free letters for a model.
+
+Soft scores count each matched fragment once. Candidates in the valid pool
+sort by descending points before diversity filtering. Ties retain MLP
+reranking where selected, otherwise proposal order. Click a word to see
+the matches. Scores describe spelling alone and do not verify pronunciation
+or meaning.
 
 ## Bring a collection
 
@@ -176,7 +211,7 @@ Omit TEST_MLP without neural dependencies. Omit CHROMIUM for Playwright's browse
 Run `CHROMIUM=/usr/bin/chromium python browser_projects.py` for the project
 smoke test. It starts its own isolated servers with temporary storage and
 restarts between desktop and mobile configurations. Add `TEST_MLP=1` to
-exercise neural sampling and replay after restart. Both runs check v1 restore.
+exercise neural sampling and replay after restart. Both runs check version 1, 2 and 3 restore.
 
 Original CPU baseline from the repository root, using a fresh temporary folder
 

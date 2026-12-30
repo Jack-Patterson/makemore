@@ -43,6 +43,27 @@
 <label class="check"><input type="checkbox" name="fold">Fold Latin accents to ASCII</label>
 </details>
 </section>
+<section>
+<details id="advanced"><summary>Advanced spelling rules</summary>
+<p>All hard groups apply together with the rules above. Separate alternatives with commas. Use up to six literal spellings per field.</p>
+<div class="two">
+<label>Starts with one<input data-rule="starts" placeholder="Val, Vel"></label>
+<label>Ends with one<input data-rule="ends" placeholder="ie, ine"></label>
+</div>
+<label>Contains at least one<input data-rule="any" placeholder="sh, kh, th"></label>
+<label>Contains every fragment<input data-rule="all" placeholder="r, a"></label>
+<p>Maximum consecutive letters of each kind. Zero means unlimited. C and V describe spelling only, not pronunciation.</p>
+<div class="three">
+<label>Same letter<input data-rule="repeat" type="number" min="0" max="24" value="0" required></label>
+<label>Consonants<input data-rule="consonants" type="number" min="0" max="24" value="0" required></label>
+<label>Vowels<input data-rule="vowels" type="number" min="0" max="24" value="0" required></label>
+</div>
+<label>Soft ranking · fragment and points<input data-rule="favor" placeholder="sh:3, ar:2, i"></label>
+<p>Each match adds 1–9 points once, default 1. Higher totals come first. The generator breaks ties.</p>
+<div class="two"><button id="clearRules" type="button">Clear rules here</button>
+<a href="#batch">Go to generator</a></div>
+</details>
+</section>
 <section><h2>03 &nbsp; Preferences</h2>
 <div class="two"><label>Favor prefix<input name="prefer" placeholder="Val"></label><label>Try on (%)<input name="bias" type="number" min="0" max="100" value="65" required></label></div>
 <label>Generator<select name="neural"><option value="">Weighted n-gram draws</option><option value="yes">N-grams + MLP reranking</option><option value="sample">Sample from makemore MLP</option></select></label>

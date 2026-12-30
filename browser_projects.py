@@ -105,6 +105,10 @@ with TemporaryDirectory() as home, sync_playwright() as pw:
         p.fill('[name=prefix]', 'Val')
         p.click('#more summary')
         p.check('[name=romanize]')
+        p.click('#advanced summary')
+        for key, value in dict(starts='Val, Zel', ends='an, ia', any='u, i',
+                               repeat='1', favor='an:4, val').items():
+            p.fill(f'[data-rule={key}]', value)
         if sampling:
             p.select_option('[name=neural]', 'sample')
             p.fill('[name=temperature]', '0.85')
@@ -119,6 +123,9 @@ with TemporaryDirectory() as home, sync_playwright() as pw:
             assert 'constructor (0) + toString (0) + __proto__ (0) + Cloud (128)' in draws, draws
             words = p.locator('.word').all_text_contents()
             assert all(w.startswith('val') and set(w[3:]) <= set('zinalum') for w in words)
+        p.locator('.word').first.click()
+        expect(p.locator('#content')).to_contain_text('val +1')
+        p.click('#close')
         p.click('#recipes')
         p.get_by_label('Recipe name').fill('Val words')
         p.get_by_text('Add current recipe').click()
@@ -155,10 +162,12 @@ with TemporaryDirectory() as home, sync_playwright() as pw:
         assert backup(p) == first
         if sampling:
             p.select_option('[name=neural]', '')
+        p.click('#clearRules')
         p.fill('[name=prefix]', 'Other')
         p.click('#recipes')
         p.get_by_text('Val words', exact=True).click()
         assert p.input_value('[name=prefix]') == 'Val'
+        assert p.input_value('[data-rule=ends]') == 'an, ia'
         p.click('#go')
         expect(p.locator('[aria-pressed]').first).to_have_attribute('aria-pressed','true')
         if sampling:
@@ -189,7 +198,23 @@ with TemporaryDirectory() as home, sync_playwright() as pw:
         open_project(p, 'Restored')
         assert backup(p) == second
         assert p.evaluate('document.body.scrollWidth') <= 390
-        # Recreate a version 1 file with all three recipe locations.
+        restore(p, first)
+        status(p, 'Untitled · Unsaved')
+        assert backup(p) == first
+        p.click('#clearRules')
+        p.click('#saves')
+        p.get_by_text('Use recipe').click()
+        assert p.input_value('[data-rule=favor]') == 'an:4, val'
+        # Recreate older files with all three recipe locations.
+        data['version'] = 2
+        del data['bookmarks'][0]['candidate']['hits']
+        for r in [data['current'], data['recipes'][0]['recipe'], data['bookmarks'][0]['recipe']]:
+            del r['rules']
+        raw = json.dumps(data, ensure_ascii=False, separators=(',', ':')).encode()
+        restore(p, json.dumps(dict(project=data, sha256=hashlib.sha256(raw).hexdigest())).encode())
+        expect(p.locator('[data-rule=favor]')).to_have_value('')
+        assert json.loads(backup(p))['project'] == dict(data, version=3)
+        open_project(p, 'Alpha')
         data['version'] = 1
         for r in [data['current'], data['recipes'][0]['recipe'], data['bookmarks'][0]['recipe']]:
             r['neural'] = 'yes'
@@ -198,7 +223,7 @@ with TemporaryDirectory() as home, sync_playwright() as pw:
         restore(p, json.dumps(dict(project=data, sha256=hashlib.sha256(raw).hexdigest())).encode())
         status(p, 'Untitled · Unsaved')
         upgraded = json.loads(backup(p))['project']
-        assert upgraded['version'] == 2
+        assert upgraded['version'] == 3
         for r in [upgraded['current'], upgraded['recipes'][0]['recipe'], upgraded['bookmarks'][0]['recipe']]:
             assert (r['neural'], r['temperature'], r['topK']) == ('yes', 1, 0)
         open_project(p, 'Alpha')

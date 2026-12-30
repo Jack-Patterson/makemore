@@ -24,6 +24,11 @@ with sync_playwright() as pw:
         page.set_viewport_size(dict(width=width, height=850))
         assert page.evaluate('document.body.scrollWidth') <= width
         assert page.locator('.word').count() == 12
+    page.click('#advanced summary')
+    page.fill('[data-rule=favor]', 'sh:0')
+    page.click('#go')
+    page.wait_for_selector('#status:has-text("weights")')
+    page.click('#clearRules')
     page.click('#inspect')
     page.wait_for_selector('.row')
     assert page.locator('.row').count() == 24

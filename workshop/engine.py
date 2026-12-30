@@ -5,6 +5,7 @@ from collections import Counter, defaultdict
 
 from .catalog import clean, select, spelling
 from .neural import controls
+from .rules import Rules
 
 ATTEMPTS = 1800
 MLP_ATTEMPTS = 512
@@ -82,7 +83,10 @@ def run(data):
     if pattern:
         minimum = maximum = len(pattern)
 
-    alphabet = set(start + end + inside + prefer)
+    rules = Rules(data)
+    fragments = rules.required()
+    runs = any(rules.limits.values())
+    alphabet = set(start + end + inside + prefer + ''.join(fragments))
     for _, words in groups.values():
         alphabet.update(''.join(words))
     if len(alphabet) > 128:
@@ -90,6 +94,8 @@ def run(data):
     permitted = (set(allow) if allow else alphabet) - set(ban)
     if set(start + end + inside) - permitted:
         raise ValueError('Required letters conflict with the alphabet rules.')
+
+    rules.prune(permitted, blocked, maximum, start, end)
 
     def fits(i, c):
         return c in permitted and (not pattern or pattern[i] in ('?', shape(c)))
@@ -127,6 +133,10 @@ def run(data):
     limit = MLP_ATTEMPTS if mode == 'sample' else ATTEMPTS
     for attempt in range(1, limit+1):
         slots = rng.choice(templates)
+        if fragments:
+            slots = rules.place(slots, fits, rng)
+            if slots is None:
+                continue
         boost = prefer if len(prefer) <= len(slots) and rng.randrange(100) < bias else ''
         word = ''
         for i, forced in enumerate(slots):
@@ -143,6 +153,8 @@ def run(data):
                 if not letter:
                     break
                 word += letter
+            if runs and not rules.allows(word, shape):
+                break
             if any(word.endswith(b) for b in blocked):
                 break
         else:
@@ -162,7 +174,11 @@ def run(data):
         ranking = dict(zip(pool, scores(groups, list(pool), seed)))
     results = []
     chosen = []
-    for word in sorted(pool, key=lambda w: -ranking.get(w, 0)):
+
+    def order(word):
+        return -sum(rules.hits(word).values()), -ranking.get(word, 0)
+
+    for word in sorted(pool, key=order):
         grams = pool[word]
         if any(100 * len(grams ^ prev) < spread * max(1, len(grams | prev)) for prev in chosen):
             continue
@@ -171,6 +187,8 @@ def run(data):
                             corpus=word in known, preferred=bool(prefer and word.startswith(prefer)),
                             score=ranking.get(word),
                             overlaps={name: sorted(grams & found) for name, found in evidence.items()}))
+        if rules.groups['favor']:
+            results[-1]['hits'] = rules.hits(word)
         if len(results) == count:
             break
     return dict(results=results, attempts=attempt, matches=matches, training=training)

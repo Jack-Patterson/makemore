@@ -71,8 +71,21 @@ function samplingControls() {
   }
 }
 controls.neural.onchange = samplingControls;
+const ruleInputs = [...$('advanced').querySelectorAll('[data-rule]')];
+function applyRules(rules = {}) {
+  for (const el of ruleInputs) el.value = rules[el.dataset.rule] ?? el.defaultValue;
+  $('advanced').open = Object.keys(rules).length > 0;
+}
+$('clearRules').onclick = () => { applyRules(); invalidate(); };
 function settings() {
   const data = {sources:[]};
+  const rules = {};
+  for (const el of ruleInputs) {
+    if (el.value !== el.defaultValue) {
+      rules[el.dataset.rule] = el.type === 'number' ? el.valueAsNumber : el.value;
+    }
+  }
+  if (Object.keys(rules).length) data.rules = rules;
   for (const el of controls) {
     if (!el.name) continue;
     data[el.name] = el.type === 'checkbox' ? el.checked :
@@ -144,10 +157,18 @@ $('inspect').onclick = async () => {
     }
   } catch (err) { info.textContent = err.message; }
 };
+function points(r) {
+  return Object.values(r.hits).reduce((total, n) => total + n, 0) + ' pts';
+}
 function explain(r) {
   const box = modal(r.word);
   node('p', r.pattern + ' · ' + (r.corpus ? 'Exact source word' : 'Absent from selected collections')
        + (r.preferred ? ' · Preferred prefix' : ''), box);
+  if (r.hits) {
+    node('h3', 'Spelling preferences · ' + points(r), box);
+    for (const [part, n] of Object.entries(r.hits)) node('p', part + ' +' + n, box);
+    if (!Object.keys(r.hits).length) node('p', 'No preferred fragments matched.', box);
+  }
   if (r.score !== null) node('p','MLP mean log probability including end token ' + r.score.toFixed(3),box);
   node('h3','Shared letter pairs',box);
   for (const [name,pairs] of Object.entries(r.overlaps)) {
@@ -172,7 +193,7 @@ function refresh() {
     });
     star.setAttribute('aria-label','Bookmark ' + r.word);
     star.setAttribute('aria-pressed',saved.has(r.word));
-    node('small',r.pattern + (r.preferred ? ' · preferred' : ''),card);
+    node('small',r.pattern + (r.preferred ? ' · preferred' : '') + (r.hits ? ' · ' + points(r) : ''),card);
   }
 }
 $('saves').onclick = () => {
@@ -217,6 +238,7 @@ form.onsubmit = async e => {
 $('preset').onchange = () => {
   invalidate();
   form.reset();
+  applyRules();
   samplingControls();
   const mode = $('preset').selectedIndex;
   for (const [name, b] of books) {
@@ -254,13 +276,14 @@ function recipe() {
 function snapshot() {
   if (!form.reportValidity()) throw Error('Check the recipe fields.');
   return {
-    version:2, current:recipe(),
+    version:3, current:recipe(),
     collections:Array.from(books, ([name,b]) => ({name,id:b.id,rows:b.rows,weight:+b.weight.value})),
     recipes:Array.from(recipes, ([name,recipe]) => ({name,recipe})),
     bookmarks:[...saved.values()]
   };
 }
 function applyRecipe(data) {
+  applyRules(data.rules);
   $('preset').selectedIndex = -1;
   for (const el of controls) {
     if (!el.name) continue;
@@ -377,7 +400,7 @@ $('backup').onclick = () => {
 };
 $('restore').onclick = () => {
   const box = modal('Restore a backup');
-  node('p','Open a version 1 or 2 project JSON as an unsaved copy. Save under a new name to keep it.',box);
+  node('p','Open a version 1, 2 or 3 project JSON as an unsaved copy. Save under a new name to keep it.',box);
   const file = node('input','',node('label','Project backup',box));
   file.type = 'file';
   file.accept = '.json';
@@ -400,14 +423,20 @@ $('recipes').onclick = () => {
   input.maxLength = 60;
   const message = node('p','',box);
   message.role = 'alert';
-  button('Add current recipe',box,() => {
+  button('Add current recipe',box,async () => {
     const name = input.value.normalize('NFC').trim();
     if (!name || recipes.has(name) || /\p{C}/u.test(input.value) || [...name].length > 60) {
       message.textContent = 'Choose a unique plain text name up to 60 characters.';
     } else if (recipes.size >= 100) message.textContent = 'Maximum 100 recipes.';
     else if (!form.checkValidity()) message.textContent = 'Check the recipe fields.';
     else {
-      recipes.set(name,recipe());
+      const current = recipe();
+      if (current.rules) {
+        try { await post('/rules', current); }
+        catch (err) { message.textContent = err.message; return; }
+        if (!input.isConnected || !$('modal').open) return;
+      }
+      recipes.set(name,current);
       changed();
       $('recipes').onclick();
     }

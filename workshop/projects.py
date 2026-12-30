@@ -11,6 +11,7 @@ from uuid import uuid4
 from .catalog import clean, validate, spelling
 from .engine import pairs, shape
 from .neural import controls
+from .rules import Rules
 
 LIMIT = 3_900_000
 
@@ -43,7 +44,10 @@ def check_recipe(recipe, books, filters, version):
                   diversity=(0, 100), bias=(0, 100))
     text = 'prefix suffix infix allow ban prefer pattern meaning blocked language topic'
     flags = 'novel fold romanize'
-    extra = 'temperature topK ' if version == 2 else ''
+    extra = 'temperature topK ' if version >= 2 else ''
+    if version == 3 and 'rules' in recipe:
+        extra += 'rules '
+        Rules(recipe)
     fields(recipe, extra + 'sources neural ' + text + ' ' + flags + ' ' + ' '.join(bounds))
     for key, limits in bounds.items():
         integer(recipe[key], *limits)
@@ -53,7 +57,7 @@ def check_recipe(recipe, books, filters, version):
     for key in flags.split():
         require(type(recipe[key]) is bool)
     mode, _, _ = controls(recipe)
-    require(version == 2 or mode != 'sample')
+    require(version >= 2 or mode != 'sample')
     for key in filters:
         require(recipe[key] in filters[key])
     names = set()
@@ -76,7 +80,7 @@ def check_recipe(recipe, books, filters, version):
 
 def snapshot(data):
     fields(data, 'version collections current recipes bookmarks')
-    integer(data['version'], 1, 2)
+    integer(data['version'], 1, 3)
     books, ids = {}, set()
     filters = {'language': {''}, 'topic': {''}}
     for book in items(data['collections'], 16):
@@ -108,9 +112,13 @@ def snapshot(data):
         fields(entry, 'recipe candidate')
         sources = check_recipe(entry['recipe'], books, filters, data['version'])
         r = entry['candidate']
-        fields(r, 'word pattern score preferred corpus overlaps')
+        rules = Rules(entry['recipe'])
+        extra = ' hits' if rules.groups['favor'] else ''
+        fields(r, 'word pattern score preferred corpus overlaps' + extra)
         w = r['word']
         require(spelling(w, False) == w and len(w) <= 24 and w not in words)
+        if extra:
+            require(r['hits'] == rules.hits(w) and all(type(n) is int for n in r['hits'].values()))
         words.add(w)
         require(r['pattern'] == ''.join(map(shape, w)))
         require(type(r['preferred']) is bool and type(r['corpus']) is bool)
@@ -121,7 +129,7 @@ def snapshot(data):
             require(set(items(shared, 23)) <= pairs(w) and len(shared) == len(set(shared)))
     body = json.dumps(data, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
     # Leave room for two new controls on all 601 recipes in a full v1 project.
-    limit = LIMIT + (20_000 if data['version'] == 2 else 0)
+    limit = LIMIT + (20_000 if data['version'] >= 2 else 0)
     require(len(body.encode()) <= limit, f'Project exceeds {limit/1e6:g} MB.')
     return body
 
