@@ -127,11 +127,43 @@ or meaning.
    repeat with different filters and names. Only the copied rows take part
    in generation and exact-word exclusion.
 
-The library shares the local SQLite storage location with projects. Backups
-embed project copies and exclude the separate library. To transfer a library
-entry, include it in a project backup and save it to the destination library
-after restoring. Each entry allows up to 5,000 rows and 3.6 MB of compact
-row JSON. Each stored copy consumes additional local disk space.
+### Author a fantasy lexicon
+
+1. Click a generated word, then **Author a word**. You can also choose
+   **Author** on a bookmark or start from scratch in **Word library**.
+   Bookmark the candidate and save its project separately to retain its
+   original evidence. The editor copies only the spelling and suggests
+   an editable provenance note. No score or rule check transfers.
+2. Edit the word and enter its language, topic and intended meaning.
+   For example, give an invented Velian word the topic Weather and the
+   gloss “worried before a storm”. These are your labels, not verified
+   translations. Provenance and notes share one optional field. Each label
+   allows 120 characters, the word and optional romanization 40 each.
+3. Start empty or choose a saved library collection to extend. The new
+   word must be unique within its language after NFC and case folding.
+   **Save new collection** immediately stores a permanent named copy.
+   Use a new name each time, e.g. Storm and Storm II. Existing collections,
+   bookmarks and projects stay intact. Closing the editor discards drafts.
+4. Open the new version from **Word library**, search or filter and
+   **Add to project**. For this example select Velian and enter worried.
+   Exact exclusion applies to the selected sources as usual. Save the
+   project to retain this particular subset.
+
+### Transfer the library
+
+Project backups embed project copies and exclude the separate library.
+**Back up library** exports all saved collections to versioned UTF-8 JSON.
+The limit is 100 collections and 3.8 MB of compact payload. For larger
+libraries open each collection and use **Back up full collection**. This
+includes every row regardless of preview filters. Each collection allows
+5,000 rows and 3.6 MB of compact row JSON.
+
+Use **Restore library** with a trusted, unedited library file up to 3.9 MB.
+SHA-256 detects accidental changes and does not authenticate authorship.
+Restore assigns fresh IDs and adds copies in one transaction. Optionally
+prefix every name to avoid conflicts (60 characters including the space).
+A conflict or invalid entry cancels all additions. Each version uses extra
+disk space in the same local database as projects. Keep backups private.
 
 ### Read a selected SQLite file
 
@@ -265,6 +297,8 @@ exercise neural sampling and replay after restart. Both runs check version 1, 2 
 
 Run `CHROMIUM=/usr/bin/chromium python browser_library.py` to exercise
 the synthetic SQLite import, preview, two independent projects and restart.
+Run `CHROMIUM=/usr/bin/chromium python browser_lexicon.py` for authorship,
+versioning, backup recovery and reuse after restart.
 Set `EVIDENCE` to an existing directory for optional Chromium screenshots.
 
 Original CPU baseline from the repository root, using a fresh temporary folder

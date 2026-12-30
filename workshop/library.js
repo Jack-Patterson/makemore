@@ -1,7 +1,7 @@
 'use strict';
 
 // The shelf stores independent copies. Only attachCollection changes a project.
-(() => {
+const authorWord = (() => {
   const box = $('content');
   const fields = ['word','language','topic','gloss','provenance','romanization'];
   const filters = ['language','topic','gloss'];
@@ -40,11 +40,69 @@
     }
   }
 
+  function author(word = '') {
+    modal('Author a word');
+    node('p', (word ? 'Inspired by “' + word + '”. ' : '') +
+      'Your spelling and meaning are original choices. No rule checks, scores or translations carry over.', box);
+    const group = node('div', '', box, 'two');
+    const labels = ['Word', 'Language', 'Topic', 'Intended meaning', 'Provenance / notes (optional)', 'Romanization (optional)'];
+    const inputs = fields.map((key, i) => input(group, labels[i]));
+    inputs[0].value = word;
+    inputs[4].value = word ? 'Authored from candidate ' + word : 'User-authored';
+    const base = menu(box, 'Start with', [], 'Empty collection');
+    const title = input(box, 'New collection name');
+    node('p', 'Save a permanent library copy with this entry added. Existing collections and projects stay unchanged.', box);
+    const save = button('Save new collection', box, async () => {
+      const entry = Object.fromEntries(fields.map((key, i) => [key, inputs[i].value]));
+      const stored = await work(() => post('/library', {
+        action:'author', name:title.value, base:base.value || null, entry
+      }));
+      if (stored) browse('Saved ' + stored.name + '. Open it below to add a copy to a project.');
+    });
+    save.className = 'primary';
+    work(async () => {
+      for (const item of await post('/library', {action:'list'}))
+        base.add(new Option(item.name + ' · ' + item.size, item.id));
+    });
+  }
+
+  function backupLibrary(id = null) {
+    return work(async () => {
+      const data = await post('/library', {action:'backup', id});
+      download(data, true, 'makemore-library.json');
+    });
+  }
+
+  function restoreLibrary() {
+    modal('Restore library copies');
+    node('p', 'Choose a trusted library JSON backup up to 3.9 MB. A checksum detects accidental edits only. A name conflict cancels the entire restore.', box);
+    const file = input(box, 'Library backup');
+    file.type = 'file';
+    file.accept = '.json';
+    const prefix = input(box, 'Optional name prefix');
+    node('p', 'A prefix adds a space before each original name. Keep the result within 60 characters.', box);
+    button('Restore as new collections', box, async () => {
+      const result = await work(async () => {
+        const source = file.files[0];
+        if (!source || source.size > 3900000) throw Error('Choose a library backup up to 3.9 MB.');
+        const text = new TextDecoder('utf-8', {fatal:true}).decode(await source.arrayBuffer());
+        // Preserve duplicate fields for strict server-side JSON validation.
+        return post('/library', '{"action":"restore","prefix":' + JSON.stringify(prefix.value) +
+          ',"archive":' + text + '}');
+      });
+      if (result) browse('Restored ' + result.count + ' collections.');
+    }).className = 'primary';
+  }
+
   function browse(message = '') {
     modal('Word library');
     if (message) node('p', message, box).role = 'status';
     node('p', 'Keep named copies on this computer. Pick a source to preview all rows or copy a subset. Saved projects stay independent.', box);
-    button('Read SQLite file', box, database);
+    const tools = node('div', '', box, 'two');
+    button('Author a word', tools, () => author()).className = 'primary';
+    button('Read SQLite file', tools, database);
+    button('Back up library', tools, () => backupLibrary());
+    button('Restore library', tools, restoreLibrary);
     const search = input(box, 'Find a collection');
     search.type = 'search';
     const list = node('div', '', box);
@@ -59,7 +117,7 @@
         for (const {id,name,size} of visible) {
           button(name + ' · ' + size, list, () => work(async () => {
             const item = await post('/library', {action:'open', id});
-            preview(item.name, item.rows);
+            preview(item.name, item.rows, id);
           })).className = 'projectChoice';
         }
         node('h3', 'In this project', list);
@@ -113,8 +171,9 @@
     });
   }
 
-  function preview(name, rows) {
+  function preview(name, rows, id) {
     modal('Copy from ' + name);
+    if (id) button('Back up full collection', box, () => backupLibrary(id));
     const query = input(box, 'Find word or romanization');
     query.type = 'search';
     const group = node('div', '', box, 'three');
@@ -177,4 +236,5 @@
   }
 
   $('shelf').onclick = () => browse();
+  return author;
 })();

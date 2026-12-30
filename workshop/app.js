@@ -100,10 +100,10 @@ function settings() {
   }
   return data;
 }
-function download(data, backup = false) {
+function download(data, backup = false, filename = 'makemore-project.json') {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([backup ? data : JSON.stringify(data,null,2)], {type:'application/json'}));
-  a.download = backup ? 'makemore-project.json' : 'makemore.json';
+  a.download = backup ? filename : 'makemore.json';
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
@@ -169,6 +169,7 @@ function points(r) {
 }
 function explain(r) {
   const box = modal(r.word);
+  button('Author a word', box, () => authorWord(r.word)).className = 'primary';
   node('p', r.pattern + ' · ' + (r.corpus ? 'Exact source word' : 'Absent from selected collections')
        + (r.preferred ? ' · Preferred prefix' : ''), box);
   if (r.hits) {
@@ -210,6 +211,7 @@ $('saves').onclick = () => {
   for (const word of saved.keys()) {
     const row = node('div','',box,'row');
     node('b',word,row);
+    button('Author', row, () => authorWord(word));
     button('Use recipe',row,() => use(saved.get(word).recipe));
     button('Remove',row,() => {changed(); saved.delete(word); refresh(); row.remove();});
   }
